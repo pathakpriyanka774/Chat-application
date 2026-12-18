@@ -7,15 +7,25 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Address of the API when it lives on another domain, baked in at build time from
+ * VITE_API_TARGET. Empty = same origin: in dev (Vite proxies to it), behind a rewrite
+ * (Vercel), or when the server serves this build itself.
+ */
+export const API_BASE = import.meta.env.PROD ? (import.meta.env.VITE_API_TARGET || "").trim().replace(/\/+$/, "") : "";
+
+/** Uploaded files are stored as "/uploads/…" paths; they live on the API's domain. */
+export const assetUrl = (url) => (url?.startsWith("/uploads/") ? API_BASE + url : url);
+
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => (onUnauthorized = fn);
 
 export async function api(path, { method = "GET", body, signal } = {}) {
   let res;
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(`${API_BASE}/api${path}`, {
       method,
-      credentials: "same-origin",
+      credentials: "include",
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
       signal,
@@ -42,7 +52,8 @@ api.qs = qs;
 export function uploadFile(file, { onProgress, signal, fields = {}, filename } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/uploads");
+    xhr.open("POST", `${API_BASE}/api/uploads`);
+    xhr.withCredentials = true;
     xhr.responseType = "json";
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
     xhr.onload = () => {

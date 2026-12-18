@@ -18,6 +18,8 @@ export function createApp() {
 
   app.use(
     helmet({
+      // Photos are shown by the client, which may be on a sibling domain (chat. / chatapi.).
+      crossOriginResourcePolicy: { policy: "same-site" },
       contentSecurityPolicy: {
         directives: {
           "img-src": ["'self'", "data:", "blob:"],
@@ -27,7 +29,7 @@ export function createApp() {
       },
     })
   );
-  if (env.clientOrigins.length) app.use(cors({ origin: env.clientOrigins, credentials: true }));
+  if (env.clientOrigins.length) app.use(cors({ origin: env.clientOrigins, credentials: true, maxAge: 7200 }));
   app.use(compression());
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());

@@ -1,0 +1,16 @@
+# For Apache/LiteSpeed hosts such as Hostinger (Vercel uses vercel.json instead).
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # App routes like /login or /c/123 have no file on disk: let the React app handle them.
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule !^(api|uploads|assets)/ /index.html [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+  # File names in /assets change with every build; index.html must always be fresh.
+  <FilesMatch "\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  Header set X-Content-Type-Options "nosniff"
+</IfModule>

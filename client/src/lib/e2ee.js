@@ -3,7 +3,7 @@
  * server DTOs (ciphertext) into plaintext DTOs the UI can render. The primitives live in
  * e2ee-core.js; this module holds the session state and talks to the API.
  */
-import { api, ApiError, uploadFile } from "./api";
+import { api, ApiError, assetUrl, uploadFile } from "./api";
 import * as core from "./e2ee-core";
 import { deleteIdentity, loadIdentity, saveIdentity } from "./keystore";
 import { extractLinks } from "./text";
@@ -280,15 +280,15 @@ export async function uploadEncrypted(file, { kind = kindForMime(file.type), onP
 }
 
 /** Object URL if this file was already decrypted (lets images render without a flash). */
-export const cachedFileUrl = (a) => (a?.key ? resolvedUrls.get(a.url) || null : a?.url || null);
+export const cachedFileUrl = (a) => (a?.key ? resolvedUrls.get(a.url) || null : assetUrl(a?.url) || null);
 
 /** A URL the browser can display: decrypted in memory for encrypted files. */
 export function fileUrl(a) {
   if (!a?.url) return Promise.resolve("");
-  if (!a.key) return Promise.resolve(a.url);
+  if (!a.key) return Promise.resolve(assetUrl(a.url));
   let p = fileUrls.get(a.url);
   if (!p) {
-    p = fetch(a.url, { credentials: "same-origin" })
+    p = fetch(assetUrl(a.url), { credentials: "include" })
       .then((r) => {
         if (!r.ok) throw new Error(`File unavailable (${r.status})`);
         return r.arrayBuffer();

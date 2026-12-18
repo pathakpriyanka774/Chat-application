@@ -22,7 +22,7 @@ export const env = Object.freeze({
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
   clientOrigins: (process.env.CLIENT_ORIGIN || "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/+$/, "")) // browsers send origins without a trailing slash
     .filter(Boolean),
   maxUploadBytes: (Number(process.env.MAX_UPLOAD_MB) || 25) * 1024 * 1024,
   // Proxies in front of the app: 1 on Render alone, 2 when Vercel rewrites to Render.

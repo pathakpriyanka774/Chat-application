@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { assetUrl } from "../../lib/api";
 import { avatarColors, initials } from "../../lib/avatar";
 
 /** Circle for people, rounded square for groups. Initials on a stable gradient when there's no photo. */
@@ -10,7 +11,7 @@ export const Avatar = memo(function Avatar({ name = "", src, seed, size = 40, on
       style={{ "--size": `${size}px`, background: src ? "var(--paper-3)" : `linear-gradient(140deg, ${a}, ${b})` }}
       aria-hidden="true"
     >
-      {src ? <img src={src} alt="" loading="lazy" decoding="async" /> : initials(name)}
+      {src ? <img src={assetUrl(src)} alt="" loading="lazy" decoding="async" /> : initials(name)}
       {online && <span className="presence" />}
     </span>
   );

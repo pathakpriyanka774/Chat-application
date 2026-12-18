@@ -128,6 +128,20 @@ Things to know about the free plans:
 - Atlas's free cluster holds 512 MB, and uploads count towards it. `MAX_UPLOAD_MB` defaults to 25.
 - Moving from the old disk storage: `npm --prefix server run import:uploads` copies `server/uploads/*` into the database.
 
+## Deploying: Hostinger (client and server on two subdomains)
+
+Example: the client on `https://chat.example.com` and the API on `https://chatapi.example.com`. Both must be subdomains of the same domain, or browsers won't send the session cookie.
+
+1. **Server.** Create a Node.js app from the `server` folder (entry file `src/server.js`, Node 22.9 or newer) and set these environment variables in hPanel. `.env` is not in the repository, so the app stops at startup without them, which shows up as a 503:
+   - `NODE_ENV=production`
+   - `MONGO_URL`: the Atlas string, including the database name. Atlas's *Network Access* must allow the server's IP.
+   - `JWT_SECRET`: a long random string.
+   - `CLIENT_ORIGIN=https://chat.example.com`
+   Then open `https://chatapi.example.com/api/health`. It should return `{"ok":true}`.
+2. **Client.** Build with `VITE_API_TARGET=https://chatapi.example.com`, either in `client/.env` or as a build variable in hPanel, and publish `client/dist`, including the hidden `.htaccess` file. The address is fixed at build time, so rebuild after changing it.
+
+Hostinger's web and cloud plans don't accept WebSockets. Realtime falls back to HTTP long-polling, which needs no setup.
+
 ### Tests
 
 ```bash

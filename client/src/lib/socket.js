@@ -1,5 +1,5 @@
 import { io } from "socket.io-client";
-import { api } from "./api";
+import { api, API_BASE } from "./api";
 
 let socket = null;
 let pending = null;
@@ -21,8 +21,10 @@ export function connectSocket() {
     .then(({ url, token }) => {
       if (gen !== generation) return null;
       let first = token;
-      socket = io(url || undefined, {
-        transports: ["websocket", "polling"],
+      socket = io(API_BASE || url || undefined, {
+        // Start with plain HTTP and upgrade if possible: some hosts (e.g. Hostinger's web
+        // plans) refuse WebSockets, and a socket that starts with one would never connect.
+        transports: ["polling", "websocket"],
         // Each (re)connect asks for a fresh ticket; the first one is already in hand.
         auth: (cb) => {
           if (first) {
