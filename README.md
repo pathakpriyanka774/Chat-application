@@ -109,8 +109,8 @@ Run it behind HTTPS (`NODE_ENV=production` makes the cookie `Secure`).
 
 ```
 browser ──▶ your-app.vercel.app ── static React app
-              ├─ /api/*, /uploads/*  ── rewrite ──▶ chitchat-api.onrender.com ──▶ MongoDB Atlas
-browser ──────────── websocket (ticket) ───────────▶ chitchat-api.onrender.com
+              ├─ /api/*, /uploads/*  ── rewrite ──▶ chitchat-api-tgzi.onrender.com ──▶ MongoDB Atlas
+browser ──────────── websocket (ticket) ───────────▶ chitchat-api-tgzi.onrender.com
 ```
 
 1. **Database.** Create a free MongoDB Atlas cluster. Under *Network Access*, allow `0.0.0.0/0`, because Render's free plan has no fixed IP. Copy the connection string, including a database name, for example `…mongodb.net/chitchat?retryWrites=true&w=majority`.
@@ -118,7 +118,7 @@ browser ──────────── websocket (ticket) ─────�
    - `MONGO_URL`: the Atlas string.
    - `CLIENT_ORIGIN`: your Vercel address. You can fill this in after step 3.
    Once it's live, open `https://<service>.onrender.com/api/health`. It should return `{"ok":true}`.
-3. **Vercel.** Choose *Add New → Project*, import this repository and set **Root Directory** to `client`. [`client/vercel.json`](client/vercel.json) sets up the build, the rewrites to Render and the security headers. If Render gave your service a different address than `chitchat-api.onrender.com`, change it in `client/vercel.json`. It appears three times: in two rewrites and in the `connect-src` policy.
+3. **Vercel.** Choose *Add New → Project*, import this repository and set **Root Directory** to `client`. [`client/vercel.json`](client/vercel.json) sets up the build, the rewrites to Render and the security headers. If Render gave your service a different address than `chitchat-api-tgzi.onrender.com`, change it in `client/vercel.json`. It appears three times: in two rewrites and in the `connect-src` policy.
 4. **Demo data.** On its first start, Render loads the demo workspace (log in as `demo` / `password123`), but only while the database has no users. To start without demo data, change Render's start command to `npm start`.
 
 Things to know about the free plans:
