@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { z } from "zod";
 import { UPLOAD_URL_RE } from "../middleware/upload.js";
 import { Conversation, directKeyFor } from "../models/Conversation.js";
+import { ConversationKey } from "../models/ConversationKey.js";
 import { Message } from "../models/Message.js";
 import { PUBLIC_USER_FIELDS, User } from "../models/User.js";
 import {
@@ -12,6 +13,7 @@ import {
   loadConversationForMember,
 } from "../services/chat.service.js";
 import { MESSAGE_POPULATE, toMessageDTO } from "../services/serialize.js";
+import { removeFile } from "../services/storage.js";
 import { emitToUser, joinConversation, leaveConversation } from "../socket/index.js";
 import { badRequest, forbidden, isObjectId, notFound } from "../utils/http.js";
 
@@ -33,6 +35,7 @@ export const updateGroupSchema = z.object({
 });
 export const addMembersSchema = z.object({ userIds: z.array(objectId).min(1).max(256) });
 export const roleSchema = z.object({ role: z.enum(["admin", "member"]) });
+export const deleteSchema = z.object({ scope: z.enum(["me", "everyone"]).optional().default("me") });
 export const prefsSchema = z.object({ pinned: z.boolean().optional(), muted: z.boolean().optional() });
 export const mediaSchema = z.object({
   kind: z.enum(["image", "file", "audio", "link"]),
@@ -85,6 +88,7 @@ export async function openDirect(req, res) {
     }
   }
   if (created) await notifyNewConversation(conv, [req.userId, userId]);
+  else await setHidden(conv._id, req.userId, null); // reopening a chat I deleted brings it back
   res.status(created ? 201 : 200).json({ conversation: await getConversationDTO(conv._id, req.userId) });
 }
 
@@ -150,26 +154,77 @@ export async function removeMember(req, res) {
   if (!leaving) requireGroupAdmin(conv, me);
   if (conv.type !== "group") throw badRequest("You can't leave a direct conversation");
 
-  const target = conv.participantOf(targetId);
-  if (!target) throw notFound("That user is not a member");
-  const targetUser = await User.findById(targetId, { displayName: 1, username: 1 }).lean();
+  if (!conv.participantOf(targetId)) throw notFound("That user is not a member");
+  await removeFromGroup(conv, targetId, req.userId);
+  res.status(204).end();
+}
 
+async function removeFromGroup(conv, targetId, actorId) {
+  const leaving = targetId === actorId;
+  const targetUser = await User.findById(targetId, { displayName: 1, username: 1 }).lean();
   conv.participants = conv.participants.filter((p) => uidOf(p) !== targetId);
   // Never leave a group without an admin: promote the longest-standing member.
   if (conv.participants.length && !conv.participants.some((p) => p.role === "admin")) {
     conv.participants.sort((a, b) => a.joinedAt - b.joinedAt)[0].role = "admin";
   }
-  await conv.save();
+  // The last member out: nobody can read it any more, so remove it entirely.
+  if (!conv.participants.length) return destroyConversation(conv, [targetId], { reason: "left" });
 
+  await conv.save();
   leaveConversation([targetId], String(conv._id));
-  emitToUser(targetId, "conversation:removed", { conversationId: String(conv._id) });
-  if (conv.participants.length) {
-    await createSystemMessage(
-      conv,
-      req.userId,
-      leaving ? "left the group" : `removed ${targetUser?.displayName || targetUser?.username || "a member"}`
-    );
-    await broadcastConversation(conv._id);
+  emitToUser(targetId, "conversation:removed", { conversationId: String(conv._id), reason: leaving ? "left" : "removed" });
+  await createSystemMessage(conv, actorId, leaving ? "left the group" : `removed ${targetUser?.displayName || targetUser?.username || "a member"}`);
+  await broadcastConversation(conv._id);
+}
+
+/** Show or hide a chat in one member's list. */
+async function setHidden(conversationId, userId, hiddenAt) {
+  const me = oid(userId);
+  const $set = { "participants.$[me].hiddenAt": hiddenAt };
+  // Deleting also clears my history, so if it comes back it starts empty.
+  if (hiddenAt) Object.assign($set, { "participants.$[me].clearedAt": hiddenAt, "participants.$[me].lastReadAt": hiddenAt, "participants.$[me].pinned": false });
+  return Conversation.updateOne({ _id: conversationId, "participants.user": me }, { $set }, { arrayFilters: [{ "me.user": me }] });
+}
+
+/** Remove a conversation with all of its messages, keys and files, and tell its members. */
+async function destroyConversation(conv, memberIds, event) {
+  const id = String(conv._id);
+  const withFiles = await Message.find({ conversation: conv._id, "attachments.0": { $exists: true } }, { "attachments.url": 1 }).lean();
+  const urls = withFiles.flatMap((m) => m.attachments.map((a) => a.url));
+  if (conv.avatar) urls.push(conv.avatar);
+  const fileNames = urls.filter((u) => UPLOAD_URL_RE.test(u)).map((u) => u.slice("/uploads/".length));
+
+  // The conversation goes first, so nothing new can be posted while the rest is removed.
+  await Conversation.deleteOne({ _id: conv._id });
+  await Promise.all([Message.deleteMany({ conversation: conv._id }), ConversationKey.deleteMany({ conversation: conv._id })]);
+  await Promise.all(fileNames.map((name) => removeFile(name).catch((err) => console.warn("[delete] file", name, err.message))));
+
+  for (const u of memberIds) emitToUser(u, "conversation:removed", { conversationId: id, ...event });
+  leaveConversation(memberIds, id);
+}
+
+/**
+ * DELETE /conversations/:id?scope=me|everyone
+ * - me, direct chat: hide it and clear my history; it returns if the other person writes again.
+ * - me, group: leave the group (it disappears from my list).
+ * - everyone: remove it for all members. Either person in a direct chat, admins in a group.
+ */
+export async function remove(req, res) {
+  const { conv, me } = await loadConversationForMember(req.params.id, req.userId);
+  const { scope } = req.validQuery;
+
+  if (scope === "everyone") {
+    if (conv.type === "group" && me.role !== "admin") throw forbidden("Only group admins can delete the group for everyone");
+    const actor = await User.findById(req.userId, { displayName: 1, username: 1 }).lean();
+    await destroyConversation(conv, conv.participants.map(uidOf), {
+      reason: "deleted",
+      by: { _id: req.userId, displayName: actor?.displayName || actor?.username || "Someone" },
+    });
+  } else if (conv.type === "group") {
+    await removeFromGroup(conv, req.userId, req.userId);
+  } else {
+    await setHidden(conv._id, req.userId, new Date());
+    emitToUser(req.userId, "conversation:removed", { conversationId: String(conv._id), reason: "hidden" }); // my other tabs
   }
   res.status(204).end();
 }

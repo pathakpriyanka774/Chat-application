@@ -1,6 +1,7 @@
 import { Bell, KeyRound, LoaderCircle, LogOut, Monitor, Moon, Palette, Sun, Keyboard } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "../../store/auth";
+import { playSound } from "../../lib/sound";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 
@@ -103,7 +104,26 @@ export function SettingsPanel() {
             <Bell size={13} /> Notifications
           </h2>
           <Toggle label="In-app banners" hint="Show a small card when a message arrives in another chat" checked={notify.toasts} onChange={(v) => setNotify({ toasts: v })} />
-          <Toggle label="Sound" hint="Play a soft chime for new messages" checked={notify.sound} onChange={(v) => setNotify({ sound: v })} />
+          <Toggle
+            label="Sound"
+            hint="Play a chime when a message arrives"
+            checked={notify.sound}
+            onChange={(v) => {
+              setNotify({ sound: v });
+              if (v) playSound("incoming");
+            }}
+          />
+          {notify.sound && (
+            <Toggle
+              label="Sound in the open chat"
+              hint="A quieter tick for messages in the chat you're reading"
+              checked={notify.chatSound !== false}
+              onChange={(v) => {
+                setNotify({ chatSound: v });
+                if (v) playSound("inChat");
+              }}
+            />
+          )}
           <Toggle label="Desktop notifications" hint="Notify me when ChitChat is in the background" checked={notify.desktop} onChange={toggleDesktop} />
         </section>
         <section>

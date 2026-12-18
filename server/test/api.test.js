@@ -553,6 +553,110 @@ describe("chats from before encryption", () => {
   });
 });
 
+describe("deleting chats", () => {
+  const dan = client();
+  const erin = client();
+  let danUser, erinUser;
+  const listIds = async (c) => (await c.get("/api/conversations")).body.conversations.map((x) => x._id);
+  const directWith = async (c, user) => (await c.post("/api/conversations/direct", { userId: user._id })).body.conversation._id;
+
+  before(async () => {
+    danUser = (await dan.register({ username: "dan", email: "dan@test.dev" })).body.user;
+    erinUser = (await erin.register({ username: "erin", email: "erin@test.dev" })).body.user;
+  });
+
+  test("an unknown scope is rejected, and non-members get 404", async () => {
+    const id = await directWith(dan, erinUser);
+    assert.equal((await dan.del(`/api/conversations/${id}?scope=nobody`)).status, 400);
+    assert.equal((await carol.del(`/api/conversations/${id}?scope=everyone`)).status, 404);
+  });
+
+  test("delete for me hides the chat and its history for me only, until a new message", async () => {
+    const id = await directWith(dan, erinUser);
+    assert.equal((await dan.send(id, "old message")).status, 201);
+    const sock = dan.socket();
+    await connected(sock);
+    await new Promise((r) => setTimeout(r, 150)); // room joins happen after connect
+    const removed = once(sock, "conversation:removed");
+    assert.equal((await dan.del(`/api/conversations/${id}?scope=me`)).status, 204);
+    assert.equal((await removed).reason, "hidden");
+
+    assert.ok(!(await listIds(dan)).includes(id), "gone from my list");
+    assert.ok((await listIds(erin)).includes(id), "still in theirs");
+    assert.equal((await erin.get(`/api/conversations/${id}/messages`)).body.items.length, 1, "they keep the history");
+
+    assert.equal((await erin.send(id, "are you there?")).status, 201);
+    assert.ok((await listIds(dan)).includes(id), "back after a new message");
+    const items = (await dan.get(`/api/conversations/${id}/messages`)).body.items;
+    assert.deepEqual(await Promise.all(items.map((m) => dan.read(m))), ["are you there?"], "without the old history");
+  });
+
+  test("reopening a deleted chat brings it back", async () => {
+    const id = await directWith(dan, erinUser);
+    await dan.del(`/api/conversations/${id}?scope=me`);
+    assert.ok(!(await listIds(dan)).includes(id));
+    assert.equal(await directWith(dan, erinUser), id);
+    assert.ok((await listIds(dan)).includes(id));
+  });
+
+  test("delete for everyone removes the chat, its messages, keys and files for both", async () => {
+    const id = await directWith(dan, erinUser);
+    const enc = await e2ee.encryptFile(new TextEncoder().encode("photo bytes"));
+    const form = new FormData();
+    form.append("kind", "image");
+    form.append("file", new Blob([enc.data], { type: "application/octet-stream" }), "blob");
+    const { url, kind, size, mime } = (await dan.post("/api/uploads", null, { form })).body.attachment;
+    const sent = await dan.post(`/api/conversations/${id}/messages`, {
+      e2ee: await dan.seal(id, { t: "", a: [{ key: enc.key, iv: enc.iv, name: "p.jpg", mime: "image/jpeg" }] }),
+      attachments: [{ kind, url, size, mime }],
+    });
+    assert.equal(sent.status, 201);
+    assert.equal((await fetch(baseUrl + url, { headers: { cookie: erin.cookie } })).status, 200);
+
+    const sock = erin.socket();
+    await connected(sock);
+    await new Promise((r) => setTimeout(r, 150));
+    const removed = once(sock, "conversation:removed", (e) => e.conversationId === id);
+    assert.equal((await dan.del(`/api/conversations/${id}?scope=everyone`)).status, 204);
+    const event = await removed;
+    assert.equal(event.reason, "deleted");
+    assert.equal(event.by._id, danUser._id);
+
+    assert.ok(!(await listIds(dan)).includes(id));
+    assert.ok(!(await listIds(erin)).includes(id));
+    assert.equal((await erin.get(`/api/conversations/${id}/messages`)).status, 404);
+    const oid = new mongoose.Types.ObjectId(id);
+    assert.equal(await Message.countDocuments({ conversation: oid }), 0);
+    assert.equal(await mongoose.connection.collection("conversation_keys").countDocuments({ conversation: oid }), 0);
+    assert.equal((await fetch(baseUrl + url, { headers: { cookie: dan.cookie } })).status, 404, "the file is gone");
+
+    // Starting again gives a brand new, empty chat.
+    const again = await dan.post("/api/conversations/direct", { userId: erinUser._id });
+    assert.equal(again.status, 201);
+    assert.notEqual(again.body.conversation._id, id);
+  });
+
+  test("in a group, members leave with 'delete for me'; only admins delete it for everyone", async () => {
+    const g = (await dan.post("/api/conversations/group", { name: "Book club", memberIds: [erinUser._id, carolUser._id] })).body.conversation;
+    assert.equal((await erin.del(`/api/conversations/${g._id}?scope=everyone`)).status, 403);
+    assert.equal((await erin.del(`/api/conversations/${g._id}?scope=me`)).status, 204);
+    assert.ok(!(await listIds(erin)).includes(g._id), "erin left");
+    const members = (await dan.get(`/api/conversations/${g._id}`)).body.conversation.participants.map((p) => p.user._id);
+    assert.ok(!members.includes(erinUser._id));
+
+    assert.equal((await dan.del(`/api/conversations/${g._id}?scope=everyone`)).status, 204);
+    assert.ok(!(await listIds(carol)).includes(g._id));
+    assert.equal((await carol.get(`/api/conversations/${g._id}`)).status, 404);
+  });
+
+  test("the last member leaving removes the group", async () => {
+    const g = (await dan.post("/api/conversations/group", { name: "Solo", memberIds: [erinUser._id] })).body.conversation;
+    await erin.del(`/api/conversations/${g._id}?scope=me`);
+    await dan.del(`/api/conversations/${g._id}?scope=me`);
+    assert.equal(await mongoose.connection.collection("conversations").countDocuments({ _id: new mongoose.Types.ObjectId(g._id) }), 0);
+  });
+});
+
 describe("socket tickets", () => {
   test("a ticket opens a socket without the cookie, but is refused by the REST API", async () => {
     const r = await alice.get("/api/auth/socket-token");

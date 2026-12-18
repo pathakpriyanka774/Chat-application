@@ -13,7 +13,7 @@ import { ProfilePanel } from "../components/sidebar/ProfilePanel";
 import { SettingsPanel } from "../components/sidebar/SettingsPanel";
 import { useMediaQuery, WIDE } from "../hooks/useMediaQuery";
 import { useRealtime } from "../hooks/useRealtime";
-import { useChat } from "../store/chat";
+import { useChat, wasRemoved } from "../store/chat";
 import { toast } from "../store/toast";
 import { useUI } from "../store/ui";
 import "../styles/app.css";
@@ -51,6 +51,7 @@ export default function ChatApp() {
     if (!loaded) return;
     const chat = useChat.getState();
     if (conversationId && !exists) {
+      if (wasRemoved(conversationId)) return void navigate("/", { replace: true });
       chat.fetchConversation(conversationId).catch(() => {
         toast.error("That conversation isn't available");
         navigate("/", { replace: true });

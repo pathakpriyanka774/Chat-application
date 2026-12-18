@@ -625,3 +625,66 @@ textarea.input {
     opacity: 0.7;
   }
 }
+
+/* ---------- Delete chat dialog ---------- */
+.delete-options {
+  display: grid;
+  gap: 8px;
+}
+.delete-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  text-align: left;
+  transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease);
+}
+.delete-option:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+.delete-option:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.delete-option strong {
+  display: block;
+  font-size: var(--fs-14);
+  font-weight: 650;
+  color: var(--ink);
+}
+.delete-option small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-13);
+  line-height: 1.4;
+  color: var(--text-3);
+}
+.delete-option-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--paper-2);
+  color: var(--text-2);
+}
+.delete-option.danger strong,
+.delete-option.danger .delete-option-icon {
+  color: var(--danger);
+}
+.delete-option.danger .delete-option-icon {
+  background: var(--danger-wash);
+}
+.delete-option.danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 35%, var(--line));
+  background: var(--danger-wash);
+}
+.modal-note {
+  color: var(--text-3);
+  font-size: var(--fs-13);
+}

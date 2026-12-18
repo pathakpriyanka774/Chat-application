@@ -58,8 +58,13 @@ export async function listConversationDTOs(userId) {
     .limit(200)
     .populate(CONVERSATION_POPULATE)
     .lean();
-  const unread = await Promise.all(convs.map((c) => countUnread(c, userId)));
-  return convs.map((c, i) => toConversationDTO(c, userId, { unreadCount: unread[i] }));
+  // Chats I deleted stay out of the list until someone writes in them again.
+  const visible = convs.filter((c) => {
+    const hiddenAt = c.participants.find((p) => uidOf(p) === String(userId))?.hiddenAt;
+    return !hiddenAt || new Date(c.lastMessageAt) > new Date(hiddenAt);
+  });
+  const unread = await Promise.all(visible.map((c) => countUnread(c, userId)));
+  return visible.map((c, i) => toConversationDTO(c, userId, { unreadCount: unread[i] }));
 }
 
 /** Broadcast fields every member shares (name, members, pins...). Clients merge it in. */

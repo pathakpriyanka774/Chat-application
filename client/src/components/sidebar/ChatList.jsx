@@ -1,4 +1,4 @@
-import { BellOff, Pin, Search, SquarePen, UserPlus, Users } from "lucide-react";
+import { Bell, BellOff, EllipsisVertical, Pin, PinOff, Search, SquarePen, Trash2, UserPlus, Users } from "lucide-react";
 import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api } from "../../lib/api";
@@ -10,6 +10,8 @@ import { conversationTitle, peerOf, sortConversations, useChat } from "../../sto
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 import { ConversationAvatar, UserAvatar } from "../common/Avatar";
+import { DeleteChatDialog } from "../common/DeleteChatDialog";
+import { Menu } from "../common/Popover";
 import { Receipt } from "../common/Receipt";
 import { PeoplePicker } from "./PeoplePicker";
 
@@ -24,13 +26,23 @@ const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) 
     if (mine) preview = `You: ${preview}`;
     else if (conv.type === "group") preview = `${last.sender?.displayName?.split(" ")[0]}: ${preview}`;
   }
+  const [menu, setMenu] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const title = conversationTitle(conv, me);
+  const prefs = (body, done) =>
+    useChat
+      .getState()
+      .updatePrefs(conv._id, body)
+      .then(() => toast.success(done))
+      .catch((err) => toast.error("Couldn't update the chat", err.message));
+
   return (
-    <li>
+    <li className={`chat-item ${menu ? "menu-open" : ""}`}>
       <button className="chat-row" aria-current={active ? "true" : undefined} onClick={() => navigate(`/c/${conv._id}`)}>
         <ConversationAvatar conv={conv} peer={peer} size={46} online={online} />
         <span className="chat-row-main">
           <span className="chat-row-top">
-            <strong>{conversationTitle(conv, me)}</strong>
+            <strong>{title}</strong>
             {conv.muted && <BellOff size={13} className="muted-icon" aria-label="Muted" />}
             <time>{last ? formatListTime(last.createdAt) : ""}</time>
           </span>
@@ -53,6 +65,28 @@ const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) 
           </span>
         </span>
       </button>
+      <button
+        className="chat-more"
+        aria-label={`More options for ${title}`}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(menu)}
+        onClick={(e) => setMenu(menu ? null : e.currentTarget)}
+      >
+        <EllipsisVertical size={17} />
+      </button>
+      {menu && (
+        <Menu
+          anchor={menu}
+          onClose={() => setMenu(null)}
+          items={[
+            { icon: conv.pinned ? PinOff : Pin, label: conv.pinned ? "Unpin chat" : "Pin chat", onClick: () => prefs({ pinned: !conv.pinned }, conv.pinned ? "Chat unpinned" : "Chat pinned") },
+            { icon: conv.muted ? Bell : BellOff, label: conv.muted ? "Unmute" : "Mute notifications", onClick: () => prefs({ muted: !conv.muted }, conv.muted ? "Notifications on" : "Notifications muted") },
+            { divider: true },
+            { icon: Trash2, label: conv.type === "group" ? "Delete group" : "Delete chat", danger: true, onClick: () => setDeleting(true) },
+          ]}
+        />
+      )}
+      {deleting && <DeleteChatDialog conv={conv} onClose={() => setDeleting(false)} />}
     </li>
   );
 });

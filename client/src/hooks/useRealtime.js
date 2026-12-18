@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
-import { playPing } from "../lib/media";
 import { messagePreview } from "../lib/preview";
 import { openConversation, openMessage } from "../lib/e2ee";
 import { connectSocket } from "../lib/socket";
+import { playSound } from "../lib/sound";
 import { useAuth } from "../store/auth";
 import { conversationTitle, useChat } from "../store/chat";
 import { toast } from "../store/toast";
@@ -27,19 +27,26 @@ export function useRealtime() {
       queue = queue.then(fn).catch((err) => console.error("[realtime]", err));
     };
 
-    function notify(m) {
+    async function notify(m) {
+      // Someone started a chat with me: load it first so it can be named (and muted).
+      if (!chat().conversations[m.conversation]) await chat().fetchConversation(m.conversation).catch(() => {});
       const conv = chat().conversations[m.conversation];
       if (!conv || conv.muted) return;
-      const visible = document.visibilityState === "visible";
-      if (chat().activeId === m.conversation && visible) return;
       const prefs = useUI.getState().notify;
+      const visible = document.visibilityState === "visible" && document.hasFocus();
+      if (chat().activeId === m.conversation && visible) {
+        // Reading this chat right now: a quiet tick, no banner.
+        if (prefs.sound && prefs.chatSound !== false) playSound("inChat");
+        return;
+      }
       const me = useAuth.getState().user?._id;
       const title = conv.type === "group" ? `${m.sender?.displayName} in ${conv.name}` : m.sender?.displayName;
       const body = messagePreview({ ...m, sender: { ...m.sender, _id: "other" } }, me);
-      if (prefs.sound) playPing();
+      const played = prefs.sound ? await playSound("incoming") : false;
       const open = () => navRef.current(`/c/${m.conversation}`);
-      if (!visible && prefs.desktop && "Notification" in window && Notification.permission === "granted") {
-        const n = new Notification(title, { body, icon: "/logo.svg", tag: m.conversation });
+      if (document.visibilityState !== "visible" && prefs.desktop && "Notification" in window && Notification.permission === "granted") {
+        // Our chime already played: keep the system notification silent so it doesn't ring twice.
+        const n = new Notification(title, { body, icon: "/logo.svg", tag: m.conversation, renotify: true, silent: played });
         n.onclick = () => {
           window.focus();
           open();
@@ -61,16 +68,21 @@ export function useRealtime() {
       "message:new": (raw) =>
         inOrder(async () => {
           const m = await openMessage(raw);
-          if (chat().receiveMessage(m)) notify(m);
+          if (chat().receiveMessage(m)) notify(m).catch(() => {});
         }),
       "message:updated": (raw) => inOrder(async () => chat().updateMessage(await openMessage(raw))),
       "conversation:new": (raw) => inOrder(async () => chat().upsertConversation(await openConversation(raw))),
       "conversation:updated": (c) => chat().mergeShared(c),
-      "conversation:removed": ({ conversationId }) => {
+      "conversation:removed": ({ conversationId, reason, by }) => {
         const conv = chat().conversations[conversationId];
-        if (!conv) return;
+        if (!conv) return; // already gone: this tab did it
         chat().removeConversation(conversationId);
-        toast.info(`You're no longer in ${conversationTitle(conv)}`);
+        const me = useAuth.getState().user?._id;
+        if (reason === "deleted" && by?._id !== me) {
+          toast.info(conv.type === "group" ? `${by.displayName} deleted the group ${conv.name}` : `${by.displayName} deleted your chat`, "Its messages and files were removed for everyone.");
+        } else if (reason === "removed") {
+          toast.info(`You're no longer in ${conversationTitle(conv)}`);
+        } // "hidden" / "left" / my own delete: done by me, maybe in another tab — nothing to announce
         if (location.pathname.endsWith(conversationId)) navRef.current("/");
       },
       receipt: (r) => chat().applyReceipt(r),

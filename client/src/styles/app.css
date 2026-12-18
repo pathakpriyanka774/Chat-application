@@ -504,3 +504,59 @@
     border-radius: 0;
   }
 }
+
+/* ---------- Chat row "more" button (appears on hover / focus) ---------- */
+.chat-item {
+  position: relative;
+}
+.chat-more {
+  position: absolute;
+  right: 8px;
+  bottom: 9px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  color: var(--text-2);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--fast) var(--ease), background var(--fast) var(--ease);
+}
+.chat-more:hover,
+.chat-more[aria-expanded="true"] {
+  background: var(--paper-3, var(--line));
+  color: var(--ink);
+}
+.chat-more:focus-visible {
+  outline: 2px solid var(--iris);
+  outline-offset: 1px;
+}
+/* Make room for the button so badges and previews slide left instead of hiding under it. */
+.chat-row-bottom {
+  transition: padding var(--fast) var(--ease);
+}
+.chat-item:hover .chat-more,
+.chat-item:focus-within .chat-more,
+.chat-item.menu-open .chat-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+.chat-item:hover .chat-row-bottom,
+.chat-item:focus-within .chat-row-bottom,
+.chat-item.menu-open .chat-row-bottom {
+  padding-right: 30px;
+}
+@media (hover: none) {
+  .chat-more {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .chat-row-bottom {
+    padding-right: 30px;
+  }
+}
+.chat-item:hover .chat-row:not([aria-current="true"]),
+.chat-item.menu-open .chat-row:not([aria-current="true"]) {
+  background: var(--paper-2);
+}

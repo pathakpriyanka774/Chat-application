@@ -6,7 +6,8 @@ export const useUI = create(
   persist(
     (set) => ({
       theme: "system", // light | dark | system
-      notify: { toasts: true, sound: true, desktop: false },
+      // chatSound: a quieter tick for messages in the chat you have open (missing = on).
+      notify: { toasts: true, sound: true, chatSound: true, desktop: false },
       enterToSend: true,
       infoOpen: true, // right panel preference on wide screens
 

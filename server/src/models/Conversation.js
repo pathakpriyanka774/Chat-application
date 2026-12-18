@@ -21,6 +21,8 @@ const participantSchema = new mongoose.Schema(
     muted: { type: Boolean, default: false },
     // "Clear chat": hide messages older than this for this user only
     clearedAt: { type: Date, default: EPOCH },
+    // "Delete chat" (for me): hidden from my list until a newer message arrives
+    hiddenAt: { type: Date, default: null },
   },
   { _id: false }
 );

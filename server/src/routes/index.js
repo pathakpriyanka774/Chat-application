@@ -47,6 +47,7 @@ router.get("/conversations/:id", conversations.get);
 router.patch("/conversations/:id", validate(conversations.updateGroupSchema), conversations.updateGroup);
 router.patch("/conversations/:id/prefs", validate(conversations.prefsSchema), conversations.updatePrefs);
 router.post("/conversations/:id/clear", conversations.clearHistory);
+router.delete("/conversations/:id", validate(conversations.deleteSchema, "query"), conversations.remove);
 router.post("/conversations/:id/members", validate(conversations.addMembersSchema), conversations.addMembers);
 router.delete("/conversations/:id/members/:userId", conversations.removeMember);
 router.patch("/conversations/:id/members/:userId", validate(conversations.roleSchema), conversations.updateMemberRole);

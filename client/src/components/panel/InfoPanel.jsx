@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Trash2,
   UserMinus,
   UserPlus,
   Video,
@@ -39,6 +40,7 @@ import { useUI } from "../../store/ui";
 import { Avatar, ConversationAvatar, UserAvatar } from "../common/Avatar";
 import { SecureImage } from "../common/SecureImage";
 import { Confirm } from "../common/Confirm";
+import { DeleteChatDialog } from "../common/DeleteChatDialog";
 import { Menu } from "../common/Popover";
 import { FileCard, VoicePlayer } from "../chat/Attachments";
 import { PeoplePicker } from "../sidebar/PeoplePicker";
@@ -685,11 +687,17 @@ export function InfoPanel({ conversationId }) {
                   <LogOut size={17} /> Leave group
                 </button>
               )}
+              {(!isGroup || isAdmin) && (
+                <button className="btn btn-danger btn-block" onClick={() => setConfirm("delete")}>
+                  <Trash2 size={17} /> {isGroup ? "Delete group" : "Delete chat"}
+                </button>
+              )}
             </section>
           </>
         )}
       </div>
 
+      {confirm === "delete" && <DeleteChatDialog conv={conv} onClose={() => setConfirm(null)} />}
       {confirm === "clear" && (
         <Confirm
           title="Clear chat history?"

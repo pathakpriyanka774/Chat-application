@@ -63,6 +63,12 @@ async function withKeyRetry(convId, get, fn) {
   }
 }
 
+const inFlight = new Map(); // conversation id -> pending fetchConversation
+const removed = new Set(); // chats deleted or left in this session (not "missing", just gone)
+
+/** True when this chat was deleted/left here, so its URL should go back to the list quietly. */
+export const wasRemoved = (id) => removed.has(id);
+
 /* ----------------------------------------------------------- selectors */
 
 export function peerOf(conv, me = myId()) {
@@ -145,13 +151,21 @@ export const useChat = create((set, get) => {
       return map;
     },
 
-    async fetchConversation(id) {
-      const conversation = await openConv((await api(`/conversations/${id}`)).conversation);
-      get().upsertConversation(conversation);
-      return conversation;
+    /** Concurrent calls for the same chat share one request. */
+    fetchConversation(id) {
+      if (!inFlight.has(id)) {
+        const p = (async () => {
+          const conversation = await openConv((await api(`/conversations/${id}`)).conversation);
+          get().upsertConversation(conversation);
+          return conversation;
+        })().finally(() => inFlight.delete(id));
+        inFlight.set(id, p);
+      }
+      return inFlight.get(id);
     },
 
     upsertConversation(dto) {
+      removed.delete(dto._id); // e.g. a chat I deleted for me, back because they wrote again
       set((s) => ({ conversations: { ...s.conversations, [dto._id]: { ...s.conversations[dto._id], ...dto } } }));
     },
 
@@ -167,6 +181,7 @@ export const useChat = create((set, get) => {
     },
 
     removeConversation(id) {
+      removed.add(id);
       set((s) => {
         const { [id]: _c, ...conversations } = s.conversations;
         const { [id]: _m, ...messages } = s.messages;
@@ -232,6 +247,12 @@ export const useChat = create((set, get) => {
 
     async addMembers(id, userIds) {
       get().upsertConversation(await openConv((await api(`/conversations/${id}/members`, { method: "POST", body: { userIds } })).conversation));
+    },
+
+    /** scope "me": hide it for me (leave, for a group); "everyone": delete it for all members. */
+    async deleteConversation(id, scope = "me") {
+      await api(`/conversations/${id}${api.qs({ scope })}`, { method: "DELETE" });
+      get().removeConversation(id);
     },
 
     async removeMember(id, userId) {

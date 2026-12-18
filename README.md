@@ -19,6 +19,7 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | End-to-end encryption | Messages, photos, files and voice notes are encrypted in the browser; safety numbers, "verified" contacts and key-change warnings ([details](#end-to-end-encryption)) |
 | Search | Conversation list and people search; search inside a chat (runs in the browser, on decrypted messages) with highlighted matches |
 | Groups | Create, rename, describe, set a photo; admins add/remove members and promote/demote; system messages for changes |
+| Chat actions | Hover a chat (or tap ⋮ on touch screens) to pin, mute or delete it. **Delete for me** hides a direct chat and its history for you only, and it comes back, empty, if they write again; in a group it means leaving. **Delete for everyone** removes the chat, messages, keys and files for every member (either person in a direct chat; admins only in a group) |
 | Info panel | Profile or group info, shared Media / Files / Links / Voice with counts, members, mute, pin, clear history |
 | Notifications | Minimal in-app toasts, optional sound and desktop notifications, per-chat mute |
 | Appearance | Light, dark or system theme; responsive from phone to ultrawide |
@@ -229,6 +230,7 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | PATCH | `/conversations/:id`, `/conversations/:id/prefs` | Group details (admin), pin/mute (me) |
 | POST / DELETE / PATCH | `/conversations/:id/members[/:userId]` | Add, remove/leave, change role |
 | POST | `/conversations/:id/clear` | Clear history for me |
+| DELETE | `/conversations/:id?scope=me\|everyone` | Delete a chat for me (leave, for a group) or for every member |
 | GET | `/conversations/:id/messages?before&after&thread` | Paginated timeline or a thread |
 | GET | `/conversations/:id/media[/summary]`, `/pins` | Shared media/files/links/voice, pinned messages |
 | POST | `/conversations/:id/messages` | Send an encrypted envelope (`e2ee`, public attachment parts, `replyTo`, `threadRoot`); plaintext is refused |

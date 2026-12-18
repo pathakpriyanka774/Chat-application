@@ -42,25 +42,3 @@ export async function analyseAudio(blob, bars = 48) {
 }
 
 export const isImageFile = (f) => /^image\/(jpeg|png|gif|webp|avif)$/.test(f.type);
-
-/** Short gentle "ding" for incoming messages, synthesised (no audio asset to download). */
-let audioCtx;
-export function playPing() {
-  try {
-    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
-    const t = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(880, t);
-    osc.frequency.exponentialRampToValueAtTime(1320, t + 0.08);
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.08, t + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
-    osc.connect(gain).connect(audioCtx.destination);
-    osc.start(t);
-    osc.stop(t + 0.4);
-  } catch {
-    /* audio not available */
-  }
-}
