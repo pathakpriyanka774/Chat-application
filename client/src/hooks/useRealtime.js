@@ -1,0 +1,89 @@
+import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router";
+import { playPing } from "../lib/media";
+import { messagePreview } from "../lib/preview";
+import { connectSocket } from "../lib/socket";
+import { useAuth } from "../store/auth";
+import { conversationTitle, useChat } from "../store/chat";
+import { toast } from "../store/toast";
+import { useUI } from "../store/ui";
+
+/** Wires socket events into the stores. Mount once, inside the authenticated app. */
+export function useRealtime() {
+  const navigate = useNavigate();
+  const navRef = useRef(navigate);
+  navRef.current = navigate;
+
+  useEffect(() => {
+    const socket = connectSocket();
+    const chat = useChat.getState;
+    let connectedBefore = false;
+
+    function notify(m) {
+      const conv = chat().conversations[m.conversation];
+      if (!conv || conv.muted) return;
+      const visible = document.visibilityState === "visible";
+      if (chat().activeId === m.conversation && visible) return;
+      const prefs = useUI.getState().notify;
+      const me = useAuth.getState().user?._id;
+      const title = conv.type === "group" ? `${m.sender?.displayName} in ${conv.name}` : m.sender?.displayName;
+      const body = messagePreview({ ...m, sender: { ...m.sender, _id: "other" } }, me);
+      if (prefs.sound) playPing();
+      const open = () => navRef.current(`/c/${m.conversation}`);
+      if (!visible && prefs.desktop && "Notification" in window && Notification.permission === "granted") {
+        const n = new Notification(title, { body, icon: "/logo.svg", tag: m.conversation });
+        n.onclick = () => {
+          window.focus();
+          open();
+          n.close();
+        };
+      } else if (prefs.toasts) {
+        toast.message({ title: title || conversationTitle(conv), body, user: m.sender, onClick: open });
+      }
+    }
+
+    const handlers = {
+      connect: () => {
+        if (connectedBefore) chat().resync().catch(() => {});
+        connectedBefore = true;
+      },
+      connect_error: (err) => {
+        if (err.message === "unauthorized") useAuth.getState().expire();
+      },
+      "message:new": (m) => chat().receiveMessage(m) && notify(m),
+      "message:updated": (m) => chat().updateMessage(m),
+      "conversation:new": (c) => chat().upsertConversation(c),
+      "conversation:updated": (c) => chat().mergeShared(c),
+      "conversation:removed": ({ conversationId }) => {
+        const conv = chat().conversations[conversationId];
+        if (!conv) return;
+        chat().removeConversation(conversationId);
+        toast.info(`You're no longer in ${conversationTitle(conv)}`);
+        if (location.pathname.endsWith(conversationId)) navRef.current("/");
+      },
+      receipt: (r) => chat().applyReceipt(r),
+      "delivered:all": (r) => chat().applyDeliveredAll(r),
+      typing: (t) => chat().setTyping(t),
+      presence: (p) => chat().setPresence(p),
+      "presence:init": ({ online }) => chat().initPresence(online),
+      "user:updated": (u) => chat().userUpdated(u),
+    };
+    for (const [event, fn] of Object.entries(handlers)) socket.on(event, fn);
+    if (socket.connected) connectedBefore = true;
+
+    const prune = setInterval(() => chat().pruneTyping(), 2000);
+    const onVisible = () => {
+      const id = chat().activeId;
+      if (id && document.visibilityState === "visible") chat().markRead(id);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+
+    return () => {
+      for (const [event, fn] of Object.entries(handlers)) socket.off(event, fn);
+      clearInterval(prune);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, []);
+}

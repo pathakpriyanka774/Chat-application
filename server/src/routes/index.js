@@ -1,0 +1,62 @@
+import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
+import * as auth from "../controllers/auth.controller.js";
+import * as conversations from "../controllers/conversation.controller.js";
+import * as messages from "../controllers/message.controller.js";
+import { uploadFile } from "../controllers/upload.controller.js";
+import * as users from "../controllers/user.controller.js";
+import { requireAuth } from "../middleware/auth.js";
+import { upload } from "../middleware/upload.js";
+import { validate } from "../middleware/validate.js";
+
+const limiter = (windowMin, limit, message) =>
+  rateLimit({ windowMs: windowMin * 60_000, limit, standardHeaders: "draft-8", legacyHeaders: false, message: { message } });
+
+const authLimiter = limiter(15, 30, "Too many attempts, please try again in a few minutes");
+const writeLimiter = limiter(1, 120, "You're sending messages too fast");
+const uploadLimiter = limiter(5, 60, "Too many uploads, slow down a little");
+
+const router = Router();
+
+router.get("/health", (_req, res) => res.json({ ok: true }));
+
+// Auth
+router.post("/auth/register", authLimiter, validate(auth.registerSchema), auth.register);
+router.post("/auth/login", authLimiter, validate(auth.loginSchema), auth.login);
+router.post("/auth/logout", auth.logout);
+router.get("/auth/session", auth.session);
+router.get("/auth/me", requireAuth, auth.me);
+router.post("/auth/password", requireAuth, authLimiter, validate(auth.passwordSchema), auth.changePassword);
+
+// Everything below needs a session
+router.use(requireAuth);
+
+router.get("/users", validate(users.listUsersSchema, "query"), users.listUsers);
+router.patch("/users/me", validate(users.updateMeSchema), users.updateMe);
+router.get("/users/:id", users.getUser);
+
+router.post("/uploads", uploadLimiter, upload.single("file"), uploadFile);
+
+router.get("/conversations", conversations.list);
+router.post("/conversations/direct", validate(conversations.directSchema), conversations.openDirect);
+router.post("/conversations/group", validate(conversations.groupSchema), conversations.createGroup);
+router.get("/conversations/:id", conversations.get);
+router.patch("/conversations/:id", validate(conversations.updateGroupSchema), conversations.updateGroup);
+router.patch("/conversations/:id/prefs", validate(conversations.prefsSchema), conversations.updatePrefs);
+router.post("/conversations/:id/clear", conversations.clearHistory);
+router.post("/conversations/:id/members", validate(conversations.addMembersSchema), conversations.addMembers);
+router.delete("/conversations/:id/members/:userId", conversations.removeMember);
+router.patch("/conversations/:id/members/:userId", validate(conversations.roleSchema), conversations.updateMemberRole);
+router.get("/conversations/:id/media/summary", conversations.mediaSummary);
+router.get("/conversations/:id/media", validate(conversations.mediaSchema, "query"), conversations.media);
+router.get("/conversations/:id/pins", conversations.pins);
+
+router.get("/conversations/:id/messages", validate(messages.listSchema, "query"), messages.list);
+router.get("/conversations/:id/messages/search", validate(messages.searchSchema, "query"), messages.search);
+router.post("/conversations/:id/messages", writeLimiter, validate(messages.sendSchema), messages.send);
+router.patch("/messages/:id", validate(messages.editSchema), messages.edit);
+router.delete("/messages/:id", messages.remove);
+router.post("/messages/:id/reactions", writeLimiter, validate(messages.reactionSchema), messages.react);
+router.post("/messages/:id/pin", messages.togglePin);
+
+export default router;

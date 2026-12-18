@@ -1,0 +1,272 @@
+import { BellOff, Pin, Search, SquarePen, UserPlus, Users } from "lucide-react";
+import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import { api } from "../../lib/api";
+import { formatListTime } from "../../lib/format";
+import { messagePreview } from "../../lib/preview";
+import { receiptMarks, receiptStatus } from "../../lib/receipts";
+import { useAuth } from "../../store/auth";
+import { conversationTitle, peerOf, sortConversations, useChat } from "../../store/chat";
+import { toast } from "../../store/toast";
+import { useUI } from "../../store/ui";
+import { ConversationAvatar, UserAvatar } from "../common/Avatar";
+import { Receipt } from "../common/Receipt";
+import { PeoplePicker } from "./PeoplePicker";
+
+const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) {
+  const navigate = useNavigate();
+  const peer = peerOf(conv, me);
+  const last = conv.lastMessage;
+  const mine = last && last.sender?._id === me && last.kind === "user" && !last.deleted;
+  const status = mine ? receiptStatus(last, receiptMarks(conv, me)) : null;
+  let preview = messagePreview(last, me);
+  if (last && last.kind === "user" && !last.deleted) {
+    if (mine) preview = `You: ${preview}`;
+    else if (conv.type === "group") preview = `${last.sender?.displayName?.split(" ")[0]}: ${preview}`;
+  }
+  return (
+    <li>
+      <button className="chat-row" aria-current={active ? "true" : undefined} onClick={() => navigate(`/c/${conv._id}`)}>
+        <ConversationAvatar conv={conv} peer={peer} size={46} online={online} />
+        <span className="chat-row-main">
+          <span className="chat-row-top">
+            <strong>{conversationTitle(conv, me)}</strong>
+            {conv.muted && <BellOff size={13} className="muted-icon" aria-label="Muted" />}
+            <time>{last ? formatListTime(last.createdAt) : ""}</time>
+          </span>
+          <span className="chat-row-bottom">
+            {typingText ? (
+              <span className="preview is-typing">
+                <span className="ellipsis">{typingText}</span>
+              </span>
+            ) : (
+              <span className="preview">
+                {status && <Receipt status={status} size={14} />}
+                <span className="ellipsis">{preview || <em>No messages yet</em>}</span>
+              </span>
+            )}
+            {conv.unreadCount > 0 ? (
+              <span className={`badge ${conv.muted ? "muted" : ""}`}>{conv.unreadCount > 99 ? "99+" : conv.unreadCount}</span>
+            ) : (
+              conv.pinned && <Pin size={14} className="pin-icon" aria-label="Pinned" />
+            )}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+});
+
+function usePeopleSearch(query, existingPeerIds) {
+  const [people, setPeople] = useState([]);
+  useEffect(() => {
+    if (query.trim().length < 2) return setPeople([]);
+    const ctrl = new AbortController();
+    const t = setTimeout(() => {
+      api(`/users${api.qs({ search: query.trim(), limit: 8 })}`, { signal: ctrl.signal })
+        .then(({ users }) => setPeople(users.filter((u) => !existingPeerIds.has(u._id))))
+        .catch(() => {});
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [query, existingPeerIds]);
+  return people;
+}
+
+export function ChatList({ groupsOnly = false }) {
+  const navigate = useNavigate();
+  const { conversationId } = useParams();
+  const me = useAuth((s) => s.user._id);
+  const conversations = useChat((s) => s.conversations);
+  const loaded = useChat((s) => s.loaded);
+  const typing = useChat((s) => s.typing);
+  const online = useChat((s) => s.online);
+  const filter = useUI((s) => s.filter);
+  const setFilter = useUI((s) => s.setFilter);
+  const [query, setQuery] = useState("");
+  const [picker, setPicker] = useState(null);
+  const q = useDeferredValue(query.trim().toLowerCase());
+  const activeFilter = groupsOnly ? "groups" : filter;
+
+  const all = useMemo(() => sortConversations(conversations), [conversations]);
+  const list = useMemo(
+    () =>
+      all.filter((c) => {
+        if (activeFilter === "groups" && c.type !== "group") return false;
+        if (activeFilter === "unread" && !c.unreadCount) return false;
+        if (!q) return true;
+        return conversationTitle(c, me).toLowerCase().includes(q) || (c.lastMessage?.text || "").toLowerCase().includes(q);
+      }),
+    [all, activeFilter, q, me]
+  );
+  const existingPeers = useMemo(() => new Set(all.filter((c) => c.type === "direct").map((c) => peerOf(c, me)?._id)), [all, me]);
+  const people = usePeopleSearch(groupsOnly ? "" : query, existingPeers);
+  const unreadChats = all.filter((c) => c.unreadCount > 0).length;
+  const pinned = list.filter((c) => c.pinned);
+  const rest = list.filter((c) => !c.pinned);
+
+  const typingText = (c) => {
+    const ids = Object.keys(typing[c._id] || {}).filter((id) => id !== me);
+    if (!ids.length) return null;
+    if (c.type === "direct") return "typing…";
+    const name = c.participants.find((p) => p.user._id === ids[0])?.user.displayName?.split(" ")[0] || "Someone";
+    return ids.length > 1 ? `${name} and ${ids.length - 1} more are typing…` : `${name} is typing…`;
+  };
+
+  const row = (c) => {
+    const peer = peerOf(c, me);
+    return (
+      <ChatRow
+        key={c._id}
+        conv={c}
+        me={me}
+        active={c._id === conversationId}
+        online={c.type === "direct" && Boolean(peer && online[peer._id])}
+        typingText={typingText(c)}
+      />
+    );
+  };
+
+  async function startChat(userId) {
+    try {
+      const id = await useChat.getState().openDirect(userId);
+      setQuery("");
+      navigate(`/c/${id}`);
+    } catch (err) {
+      toast.error("Couldn't start the chat", err.message);
+    }
+  }
+
+  return (
+    <div className="side">
+      <header className="side-head">
+        <h1>
+          {groupsOnly ? "Groups" : "Messages"} <span className="head-count">{groupsOnly ? list.length : all.length}</span>
+        </h1>
+        <div className="side-actions">
+          {!groupsOnly && (
+            <button className="icon-btn" onClick={() => setPicker("chat")} aria-label="New chat" title="New chat">
+              <SquarePen size={19} />
+            </button>
+          )}
+          <button className="icon-btn" onClick={() => setPicker("group")} aria-label="New group" title="New group">
+            <Users size={19} />
+          </button>
+        </div>
+      </header>
+
+      <div className="side-tools">
+        <label className="search">
+          <Search size={17} />
+          <span className="sr-only">Search conversations</span>
+          <input className="input" placeholder="Search conversations or people" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        {!groupsOnly && (
+          <div className="segmented" role="tablist" aria-label="Filter conversations">
+            {[
+              ["all", "All"],
+              ["unread", "Unread", unreadChats],
+              ["groups", "Groups"],
+            ].map(([id, label, count]) => (
+              <button key={id} role="tab" aria-selected={filter === id} onClick={() => setFilter(id)}>
+                {label}
+                {count > 0 && <span className="count">{count}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="side-scroll scroll">
+        {!loaded ? (
+          <ul className="chat-rows" aria-busy="true">
+            {Array.from({ length: 7 }, (_, i) => (
+              <li key={i} className="chat-row skeleton-row">
+                <span className="skeleton" style={{ width: 46, height: 46, borderRadius: "50%" }} />
+                <span style={{ flex: 1, display: "grid", gap: 8 }}>
+                  <span className="skeleton" style={{ width: "55%", height: 12 }} />
+                  <span className="skeleton" style={{ width: "80%", height: 10 }} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            {pinned.length > 0 && (
+              <>
+                <h2 className="side-label">
+                  <Pin size={13} /> Pinned
+                </h2>
+                <ul className="chat-rows">{pinned.map(row)}</ul>
+              </>
+            )}
+            {rest.length > 0 && (
+              <>
+                {pinned.length > 0 && <h2 className="side-label">All messages</h2>}
+                <ul className="chat-rows">{rest.map(row)}</ul>
+              </>
+            )}
+            {people.length > 0 && (
+              <>
+                <h2 className="side-label">
+                  <UserPlus size={13} /> Start a new chat
+                </h2>
+                <ul className="chat-rows">
+                  {people.map((u) => (
+                    <li key={u._id}>
+                      <button className="chat-row" onClick={() => startChat(u._id)}>
+                        <UserAvatar user={u} size={46} online={Boolean(online[u._id])} />
+                        <span className="chat-row-main">
+                          <span className="chat-row-top">
+                            <strong>{u.displayName}</strong>
+                          </span>
+                          <span className="chat-row-bottom">
+                            <span className="preview">@{u.username}</span>
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {!list.length && !people.length && (
+              <div className="empty">
+                {q ? (
+                  <>
+                    <h3>No matches for “{query.trim()}”</h3>
+                    <p>Try a different name, or search for people to start a new chat.</p>
+                  </>
+                ) : activeFilter === "unread" ? (
+                  <>
+                    <h3>You're all caught up</h3>
+                    <p>New messages you haven't read will show up here.</p>
+                  </>
+                ) : activeFilter === "groups" ? (
+                  <>
+                    <h3>No groups yet</h3>
+                    <p>Bring a few people together in one conversation.</p>
+                    <button className="btn btn-primary btn-sm" onClick={() => setPicker("group")}>
+                      New group
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h3>No conversations yet</h3>
+                    <p>Find someone in Contacts or start a chat here.</p>
+                    <button className="btn btn-primary btn-sm" onClick={() => setPicker("chat")}>
+                      New chat
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {picker && <PeoplePicker mode={picker} onClose={() => setPicker(null)} />}
+    </div>
+  );
+}

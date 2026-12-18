@@ -1,0 +1,40 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+
+/** Layout + preferences. Only preferences are persisted. */
+export const useUI = create(
+  persist(
+    (set) => ({
+      theme: "system", // light | dark | system
+      notify: { toasts: true, sound: true, desktop: false },
+      enterToSend: true,
+      infoOpen: true, // right panel preference on wide screens
+
+      section: "chats", // chats | contacts | groups | calls | settings | profile
+      filter: "all", // all | unread | groups
+      panel: null, // null | info | search | thread
+      threadRootId: null,
+      lightbox: null, // { items: [{url,name}], index }
+
+      setTheme: (theme) => set({ theme }),
+      setNotify: (patch) => set((s) => ({ notify: { ...s.notify, ...patch } })),
+      setEnterToSend: (enterToSend) => set({ enterToSend }),
+      setSection: (section) => set({ section }),
+      setFilter: (filter) => set({ filter }),
+      /** "info" or "search" — also remembers that the user likes the panel open. */
+      openPanel: (panel) => set({ panel, infoOpen: true }),
+      closePanel: () => set({ panel: null, threadRootId: null, infoOpen: false }),
+      togglePanel: (panel) => set((s) => (s.panel === panel ? { panel: null, infoOpen: false } : { panel, infoOpen: true })),
+      openThread: (threadRootId) => set({ panel: "thread", threadRootId }),
+      /** Leaving a thread returns to the info panel if the user keeps it open. */
+      closeThread: () =>
+        set((s) => ({ panel: s.infoOpen && window.innerWidth >= 1360 ? "info" : null, threadRootId: null })),
+      openLightbox: (items, index = 0) => set({ lightbox: { items, index } }),
+      closeLightbox: () => set({ lightbox: null }),
+    }),
+    {
+      name: "chitchat-ui",
+      partialize: (s) => ({ theme: s.theme, notify: s.notify, enterToSend: s.enterToSend, infoOpen: s.infoOpen }),
+    }
+  )
+);

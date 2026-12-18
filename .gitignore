@@ -1,24 +1,25 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
 # dependencies
-/public/node_modules
-/server/node_modules
-/.pnp
+node_modules/
+.pnp
 .pnp.js
 
-# testing
-/coverage
+# builds & coverage
+dist/
+build/
+coverage/
 
-# production
-/build
+# secrets — never commit real env files, use .env.example
+.env
+.env.*
+!.env.example
+
+# user uploads
+server/uploads/*
+!server/uploads/.gitkeep
 
 # misc
 .DS_Store
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+*.log
 
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
+# local MongoDB data (npm run db)
+.mongo-data/

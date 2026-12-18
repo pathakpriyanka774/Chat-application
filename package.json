@@ -1,0 +1,16 @@
+{
+  "name": "chitchat",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Realtime chat: React + Vite client, Express + Socket.IO + MongoDB server",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "db": "mkdir -p .mongo-data && mongod --dbpath .mongo-data --port 27017 --bind_ip 127.0.0.1",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "start": "npm run build && npm --prefix server start",
+    "seed": "npm --prefix server run seed",
+    "test": "npm --prefix server test"
+  }
+}

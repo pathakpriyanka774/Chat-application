@@ -1,0 +1,127 @@
+import { Bell, KeyRound, LoaderCircle, LogOut, Monitor, Moon, Palette, Sun, Keyboard } from "lucide-react";
+import { useState } from "react";
+import { api } from "../../lib/api";
+import { useAuth } from "../../store/auth";
+import { toast } from "../../store/toast";
+import { useUI } from "../../store/ui";
+
+function Toggle({ label, hint, checked, onChange }) {
+  return (
+    <div className="setting-row">
+      <span>
+        <strong>{label}</strong>
+        {hint && <small>{hint}</small>}
+      </span>
+      <button role="switch" aria-checked={checked} aria-label={label} className="switch" onClick={() => onChange(!checked)} />
+    </div>
+  );
+}
+
+function PasswordForm() {
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState({ currentPassword: "", newPassword: "" });
+  const [busy, setBusy] = useState(false);
+  if (!open)
+    return (
+      <button className="btn btn-soft btn-block" onClick={() => setOpen(true)}>
+        <KeyRound size={17} /> Change password
+      </button>
+    );
+  return (
+    <form
+      className="stack"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        try {
+          await api("/auth/password", { method: "POST", body: values });
+          toast.success("Password changed");
+          setOpen(false);
+          setValues({ currentPassword: "", newPassword: "" });
+        } catch (err) {
+          toast.error("Password not changed", err.message);
+        }
+        setBusy(false);
+      }}
+    >
+      <label className="field">
+        <span>Current password</span>
+        <input className="input" type="password" autoComplete="current-password" value={values.currentPassword} onChange={(e) => setValues((v) => ({ ...v, currentPassword: e.target.value }))} />
+      </label>
+      <label className="field">
+        <span>New password</span>
+        <input className="input" type="password" autoComplete="new-password" minLength={8} value={values.newPassword} onChange={(e) => setValues((v) => ({ ...v, newPassword: e.target.value }))} />
+      </label>
+      <div className="row-end">
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+        <button className="btn btn-primary btn-sm" disabled={busy || values.newPassword.length < 8 || !values.currentPassword}>
+          {busy && <LoaderCircle size={15} className="spinner" />} Change password
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function SettingsPanel() {
+  const { theme, setTheme, notify, setNotify, enterToSend, setEnterToSend } = useUI();
+  const logout = useAuth((s) => s.logout);
+
+  async function toggleDesktop(on) {
+    if (!on) return setNotify({ desktop: false });
+    if (!("Notification" in window)) return toast.error("This browser doesn't support desktop notifications");
+    const permission = await Notification.requestPermission();
+    if (permission === "granted") setNotify({ desktop: true });
+    else toast.error("Notifications are blocked", "Allow them in your browser's site settings, then try again.");
+  }
+
+  return (
+    <div className="side">
+      <header className="side-head">
+        <h1>Settings</h1>
+      </header>
+      <div className="side-scroll scroll settings">
+        <section>
+          <h2 className="side-label">
+            <Palette size={13} /> Appearance
+          </h2>
+          <div className="segmented" role="radiogroup" aria-label="Theme">
+            {[
+              ["light", "Light", Sun],
+              ["dark", "Dark", Moon],
+              ["system", "System", Monitor],
+            ].map(([id, label, Icon]) => (
+              <button key={id} role="radio" aria-selected={theme === id} aria-checked={theme === id} onClick={() => setTheme(id)}>
+                <Icon size={15} /> {label}
+              </button>
+            ))}
+          </div>
+        </section>
+        <section>
+          <h2 className="side-label">
+            <Bell size={13} /> Notifications
+          </h2>
+          <Toggle label="In-app banners" hint="Show a small card when a message arrives in another chat" checked={notify.toasts} onChange={(v) => setNotify({ toasts: v })} />
+          <Toggle label="Sound" hint="Play a soft chime for new messages" checked={notify.sound} onChange={(v) => setNotify({ sound: v })} />
+          <Toggle label="Desktop notifications" hint="Notify me when ChitChat is in the background" checked={notify.desktop} onChange={toggleDesktop} />
+        </section>
+        <section>
+          <h2 className="side-label">
+            <Keyboard size={13} /> Typing
+          </h2>
+          <Toggle label="Press Enter to send" hint="Use Shift + Enter for a new line" checked={enterToSend} onChange={setEnterToSend} />
+        </section>
+        <section>
+          <h2 className="side-label">
+            <KeyRound size={13} /> Account
+          </h2>
+          <PasswordForm />
+          <button className="btn btn-danger btn-block" onClick={logout}>
+            <LogOut size={17} /> Log out
+          </button>
+        </section>
+      </div>
+    </div>
+  );
+}

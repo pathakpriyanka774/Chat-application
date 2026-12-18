@@ -1,0 +1,100 @@
+/* ChitChat "Contour" design tokens */
+:root {
+  color-scheme: light;
+
+  /* Palette */
+  --mist: #eceaf6;          /* app backdrop */
+  --paper: #fbfbfe;         /* panels */
+  --paper-2: #f4f3fa;       /* inset surfaces: inputs, list hover, chat canvas */
+  --paper-3: #ebe9f5;       /* pressed / selected */
+  --ink: #1c1a33;           /* rail + headings */
+  --text: #24213f;
+  --text-2: #6e6a8f;
+  --text-3: #a29fbd;
+  --iris: #5b4cf0;
+  --iris-hover: #4c3de0;
+  --iris-wash: #ece9ff;
+  --iris-text: #4636d6;     /* iris on light surfaces with AA contrast */
+  --mint: #1fbf8f;          /* presence only */
+  --amber: #f59e0b;
+  --danger: #e5484d;
+  --danger-wash: #fdeced;
+  --line: rgba(36, 33, 63, 0.07);
+  --line-strong: rgba(36, 33, 63, 0.12);
+  --topo: rgba(91, 76, 240, 0.11);
+  --topo-canvas: rgba(91, 76, 240, 0.055);
+
+  /* Bubbles */
+  --bubble-in: #ffffff;
+  --bubble-in-text: var(--text);
+  --bubble-out: var(--iris);
+  --bubble-out-text: #ffffff;
+  --bubble-out-meta: rgba(255, 255, 255, 0.72);
+
+  /* Rail */
+  --rail: var(--ink);
+  --rail-text: #a9a6c7;
+  --rail-active: rgba(255, 255, 255, 0.1);
+
+  /* Elevation: soft and low */
+  --shadow-1: 0 1px 2px rgba(28, 26, 51, 0.05);
+  --shadow-2: 0 1px 2px rgba(28, 26, 51, 0.04), 0 4px 14px rgba(28, 26, 51, 0.06);
+  --shadow-3: 0 2px 6px rgba(28, 26, 51, 0.06), 0 18px 48px rgba(28, 26, 51, 0.14);
+
+  /* Type */
+  --font: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fs-12: 0.75rem;
+  --fs-13: 0.8125rem;
+  --fs-14: 0.875rem;
+  --fs-15: 0.9375rem;
+  --fs-18: 1.125rem;
+  --fs-22: 1.375rem;
+  --fs-28: 1.75rem;
+
+  /* Radius hierarchy: shell > bubble > control > chip */
+  --r-shell: 24px;
+  --r-bubble: 20px;
+  --r-tail: 6px;
+  --r-control: 14px;
+  --r-sm: 10px;
+  --r-pill: 999px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fast: 140ms;
+  --med: 220ms;
+
+  /* Layout */
+  --gap: 12px;
+  --rail-w: 84px;
+  --list-w: 340px;
+  --panel-w: 340px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --mist: #0f0e1c;
+  --paper: #17162a;
+  --paper-2: #1e1d35;
+  --paper-3: #27264a;
+  --ink: #f1f0fb;
+  --text: #e8e7f6;
+  --text-2: #a3a0c4;
+  --text-3: #6f6c93;
+  --iris: #7466ff;
+  --iris-hover: #8478ff;
+  --iris-wash: rgba(116, 102, 255, 0.16);
+  --iris-text: #a79dff;
+  --danger-wash: rgba(229, 72, 77, 0.14);
+  --line: rgba(255, 255, 255, 0.06);
+  --line-strong: rgba(255, 255, 255, 0.1);
+  --topo: rgba(146, 134, 255, 0.1);
+  --topo-canvas: rgba(146, 134, 255, 0.05);
+  --bubble-in: #24233f;
+  --rail: #0a0915;
+  --rail-text: #8d8ab0;
+  --rail-active: rgba(255, 255, 255, 0.08);
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.25), 0 6px 18px rgba(0, 0, 0, 0.25);
+  --shadow-3: 0 2px 8px rgba(0, 0, 0, 0.35), 0 24px 60px rgba(0, 0, 0, 0.5);
+}
