@@ -1,6 +1,13 @@
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { clearSessionCookie, setSessionCookie, tokenFromRequest, verifyToken } from "../middleware/auth.js";
+import {
+  clearSessionCookie,
+  setSessionCookie,
+  signSocketTicket,
+  tokenFromRequest,
+  verifyToken,
+} from "../middleware/auth.js";
+import { env } from "../config/env.js";
 import { User, toSelfUser } from "../models/User.js";
 import { badRequest, conflict, unauthorized } from "../utils/http.js";
 
@@ -96,4 +103,10 @@ export async function changePassword(req, res) {
   user.password = await bcrypt.hash(req.body.newPassword, 12);
   await user.save();
   res.status(204).end();
+}
+
+/** Ticket + address for the realtime socket (see signSocketTicket). url is null when same-origin. */
+export function socketTicket(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ token: signSocketTicket(req.userId), url: env.publicUrl || null });
 }

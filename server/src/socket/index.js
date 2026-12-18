@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { Server } from "socket.io";
 import { parseCookie } from "cookie";
 import { env } from "../config/env.js";
-import { verifyToken } from "../middleware/auth.js";
+import { verifySocketTicket, verifyToken } from "../middleware/auth.js";
 import { Conversation } from "../models/Conversation.js";
 import { User } from "../models/User.js";
 import { isObjectId } from "../utils/http.js";
@@ -51,8 +51,9 @@ export function leaveConversation(userIds, conversationId) {
 
 function authenticate(socket, next) {
   const cookies = parseCookie(socket.handshake.headers.cookie || "");
-  const token = cookies[env.cookieName] || socket.handshake.auth?.token;
-  const userId = token && verifyToken(token);
+  const cookie = cookies[env.cookieName];
+  const ticket = socket.handshake.auth?.token;
+  const userId = (cookie && verifyToken(cookie)) || (typeof ticket === "string" && verifySocketTicket(ticket));
   if (!userId) return next(new Error("unauthorized"));
   socket.data.userId = userId;
   next();
@@ -142,7 +143,7 @@ export function initSocket(httpServer) {
   io = new Server(httpServer, {
     serveClient: false,
     maxHttpBufferSize: 64 * 1024, // messages go through REST; sockets carry small signals only
-    cors: env.clientOrigins.length ? { origin: env.clientOrigins, credentials: true } : undefined,
+    cors: env.clientOrigins.length ? { origin: env.clientOrigins } : undefined,
   });
   io.use(authenticate);
   io.on("connection", onConnection);

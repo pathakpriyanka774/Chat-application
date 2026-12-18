@@ -1,13 +1,12 @@
 /**
  * Demo workspace for local development.
  *   npm run seed            # refuses if users already exist
- *   npm run seed -- --reset # wipes users, conversations and chat_messages first
+ *   npm run seed -- --reset # wipes users, conversations, chat_messages and uploaded files first
+ *   npm run seed -- --if-empty  # seeds only a database with no users; allowed in production
+ *                               # (Render runs this before starting, so a new deployment gets demo data)
  *
  * Log in as  demo / password123
  */
-import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import zlib from "node:zlib";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
@@ -15,19 +14,23 @@ import { connectDB, disconnectDB } from "../src/config/db.js";
 import { env } from "../src/config/env.js";
 import { Conversation, directKeyFor } from "../src/models/Conversation.js";
 import { Message } from "../src/models/Message.js";
+import { randomFileName, removeAllFiles, saveBuffer } from "../src/services/storage.js";
 import { User } from "../src/models/User.js";
 import { extractLinks } from "../src/utils/http.js";
 
-if (env.isProd) throw new Error("Refusing to seed a production database");
 const reset = process.argv.includes("--reset");
+const ifEmpty = process.argv.includes("--if-empty");
+if (env.isProd && !ifEmpty) throw new Error("Refusing to seed a production database (use --if-empty)");
+if (reset && ifEmpty) throw new Error("--reset and --if-empty can't be combined");
 
 /* ------------------------------------------------------------------ assets */
 
-fs.mkdirSync(env.uploadDir, { recursive: true });
-const store = (buf, ext) => {
-  const name = `${crypto.randomBytes(16).toString("hex")}.${ext}`;
-  fs.writeFileSync(path.join(env.uploadDir, name), buf);
-  return { url: `/uploads/${name}`, size: buf.length };
+// Files are generated up front and written to storage once the database is connected.
+const pendingFiles = [];
+const store = (buf, ext, contentType) => {
+  const filename = randomFileName(ext);
+  pendingFiles.push({ buf, filename, contentType });
+  return { url: `/uploads/${filename}`, size: buf.length };
 };
 
 function png(w, h, paint) {
@@ -171,7 +174,7 @@ function pdf(title, lines) {
   return Buffer.from(out, "latin1");
 }
 
-const image = (buf, w, h, name) => ({ kind: "image", mime: "image/png", name, width: w, height: h, ...store(buf, "png") });
+const image = (buf, w, h, name) => ({ kind: "image", mime: "image/png", name, width: w, height: h, ...store(buf, "png", "image/png") });
 const W = 640;
 const H = 420;
 const IMG = {
@@ -184,9 +187,9 @@ const IMG = {
 };
 const voice = (seconds, seed) => {
   const v = voiceNote(seconds, seed);
-  return { kind: "voice", mime: "audio/wav", name: "voice-message.wav", duration: v.duration, waveform: v.waveform, ...store(v.buf, "wav") };
+  return { kind: "voice", mime: "audio/wav", name: "voice-message.wav", duration: v.duration, waveform: v.waveform, ...store(v.buf, "wav", "audio/wav") };
 };
-const file = (buf, ext, mime, name) => ({ kind: "file", mime, name, ...store(buf, ext) });
+const file = (buf, ext, mime, name) => ({ kind: "file", mime, name, ...store(buf, ext, mime) });
 
 const FILES = {
   spec: file(
@@ -208,9 +211,14 @@ const FILES = {
 
 await connectDB();
 if (reset) {
-  await Promise.all([User.deleteMany({}), Conversation.deleteMany({}), Message.deleteMany({})]);
+  await Promise.all([User.deleteMany({}), Conversation.deleteMany({}), Message.deleteMany({}), removeAllFiles()]);
   console.log("[seed] cleared users, conversations, chat_messages");
 } else if (await User.estimatedDocumentCount()) {
+  if (ifEmpty) {
+    console.log("[seed] database already has users, skipping demo data");
+    await disconnectDB();
+    process.exit(0);
+  }
   console.log("[seed] users already exist — run with --reset to wipe and reseed");
   await disconnectDB();
   process.exit(1);
@@ -408,5 +416,7 @@ await finalize(ethan);
 await finalize(hikers, { mutedFor: ["demo"] });
 await finalize(research);
 
-console.log(`[seed] ${people.length} users, ${docs.length} messages. Log in as demo / password123`);
+for (const f of pendingFiles) await saveBuffer(f.buf, { filename: f.filename, contentType: f.contentType });
+
+console.log(`[seed] ${people.length} users, ${docs.length} messages, ${pendingFiles.length} files. Log in as demo / password123`);
 await disconnectDB();

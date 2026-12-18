@@ -32,20 +32,24 @@ Browser (React 19 + Vite)                    Server (Node 22+, Express 5)       
 │ zustand stores               │────────────▶│ routes → zod validation      │───────────▶│ users        │
 │  auth · chat · ui · toast    │  httpOnly   │ controllers → chat.service   │            │ conversations│
 │ components                   │  cookie     │ uploads (multer, allow-list) │            │ chat_messages│
-│ socket.io-client             │◀───────────▶│ Socket.IO (cookie-authed)    │            └──────────────┘
+│                              │             │                              │            │ uploads.*    │
+│ socket.io-client             │◀───────────▶│ Socket.IO (cookie or ticket) │            └──────────────┘
 └──────────────────────────────┘  websocket  └──────────────────────────────┘
 ```
 
 - **Messages are written over REST, and the server broadcasts them over Socket.IO.** Sockets only carry small signals: typing, read, presence. Every write is validated and authorised in one place.
 - **Sessions live in an httpOnly, SameSite=Lax cookie.** JavaScript can't read the token, and cross-site requests don't carry it. The socket handshake uses the same cookie.
 - **Read receipts are high-water marks.** Each member of a conversation has `lastDeliveredAt` and `lastReadAt`, so marking a chat read is one write, not one per message. A message's status is derived from those marks.
-- **Same origin everywhere.** In development, Vite proxies `/api`, `/uploads` and `/socket.io` to the server. In production, the server serves `client/dist` itself. There is no CORS setup and no token juggling.
+- **The API is always same-origin for the browser.** In development, Vite proxies `/api` and `/uploads`. On Vercel, rewrites forward them to Render. When everything runs on one server, it serves `client/dist` itself. The session cookie therefore always belongs to the site you're on.
+- **The socket gets a two-minute ticket.** The client calls `GET /api/auth/socket-token`, which returns a ticket and, when the API lives on another host, its address. The browser connects there directly, because WebSockets can't go through Vercel's proxy. Tickets only open sockets, and the REST API rejects them.
+- **Uploads are stored in MongoDB (GridFS), not on disk.** Free hosts like Render wipe the disk on every restart, and the database already holds everything else. Files are streamed in and out, with byte ranges for seeking in audio and video.
 
 ### Project structure
 
 ```
 Chat-application/
 ├── client/                     React app (Vite)
+│   ├── vercel.json             Vercel build, rewrites to Render, security headers
 │   ├── public/                 logo, topo.svg (generated contour pattern), theme.js
 │   ├── scripts/gen-topo.mjs    regenerates the contour background
 │   └── src/
@@ -59,6 +63,7 @@ Chat-application/
 │       ├── pages/              AuthPage, ChatApp
 │       ├── store/              auth, chat, ui, toast (zustand)
 │       └── styles/             tokens, base, app, chat, panel, auth
+├── render.yaml                 Render Blueprint for the server
 └── server/
     ├── src/
     │   ├── config/             env (validated), db
@@ -69,7 +74,7 @@ Chat-application/
     │   ├── socket/             Socket.IO: auth, rooms, presence, typing, read
     │   ├── routes/             all REST routes in one file
     │   ├── app.js / server.js
-    ├── scripts/                seed.js (demo data), migrate-legacy.js
+    ├── scripts/                seed.js (demo data), migrate-legacy.js, import-disk-uploads.js
     └── test/api.test.js        end-to-end API + realtime tests
 ```
 
@@ -92,13 +97,34 @@ npm run dev:client    # app on http://localhost:5173  (second terminal)
 
 To point the Vite proxy at a different API, set `VITE_API_TARGET=http://host:port` when starting the client.
 
-### Production
+### Production on one server
 
 ```bash
 npm start   # builds client/dist, then the server serves app + API on PORT
 ```
 
-Run it behind HTTPS (`NODE_ENV=production` makes the cookie `Secure`). Uploaded files are stored in `server/uploads/`. Put that folder on persistent storage, or swap `middleware/upload.js` for S3-compatible storage.
+Run it behind HTTPS (`NODE_ENV=production` makes the cookie `Secure`).
+
+## Deploying: Vercel (client) + Render (server)
+
+```
+browser ──▶ your-app.vercel.app ── static React app
+              ├─ /api/*, /uploads/*  ── rewrite ──▶ chitchat-api.onrender.com ──▶ MongoDB Atlas
+browser ──────────── websocket (ticket) ───────────▶ chitchat-api.onrender.com
+```
+
+1. **Database.** Create a free MongoDB Atlas cluster. Under *Network Access*, allow `0.0.0.0/0`, because Render's free plan has no fixed IP. Copy the connection string, including a database name, for example `…mongodb.net/chitchat?retryWrites=true&w=majority`.
+2. **Render.** Choose *New → Blueprint* and pick this repository. [`render.yaml`](render.yaml) creates the `chitchat-api` service and generates `JWT_SECRET`. When asked, enter:
+   - `MONGO_URL`: the Atlas string.
+   - `CLIENT_ORIGIN`: your Vercel address. You can fill this in after step 3.
+   Once it's live, open `https://<service>.onrender.com/api/health`. It should return `{"ok":true}`.
+3. **Vercel.** Choose *Add New → Project*, import this repository and set **Root Directory** to `client`. [`client/vercel.json`](client/vercel.json) sets up the build, the rewrites to Render and the security headers. If Render gave your service a different address than `chitchat-api.onrender.com`, change it in `client/vercel.json`. It appears three times: in two rewrites and in the `connect-src` policy.
+4. **Demo data.** On its first start, Render loads the demo workspace (log in as `demo` / `password123`), but only while the database has no users. To start without demo data, change Render's start command to `npm start`.
+
+Things to know about the free plans:
+- Render sleeps after 15 minutes without traffic. The first visit after that takes about a minute, and the app shows a "Starting the server" note meanwhile.
+- Atlas's free cluster holds 512 MB, and uploads count towards it. `MAX_UPLOAD_MB` defaults to 25.
+- Moving from the old disk storage: `npm --prefix server run import:uploads` copies `server/uploads/*` into the database.
 
 ### Tests
 

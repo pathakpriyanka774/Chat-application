@@ -3,10 +3,7 @@
  *   TEST_MONGO_URL=mongodb://127.0.0.1:27017 npm test
  */
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
-import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { io as ioClient } from "socket.io-client";
 
@@ -14,7 +11,6 @@ const base = process.env.TEST_MONGO_URL || "mongodb://127.0.0.1:27017";
 process.env.MONGO_URL = `${base.replace(/\/$/, "")}/chitchat_test_${process.pid}`;
 process.env.JWT_SECRET = "test-secret-" + "x".repeat(32);
 process.env.NODE_ENV = "test";
-process.env.UPLOAD_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "chitchat-uploads-"));
 
 const { connectDB } = await import("../src/config/db.js");
 const { createApp } = await import("../src/app.js");
@@ -81,7 +77,6 @@ after(async () => {
   sockets.forEach((s) => s.close());
   await mongoose.connection.dropDatabase();
   await mongoose.disconnect();
-  fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true });
   server.closeAllConnections();
   server.close();
 });
@@ -278,6 +273,20 @@ describe("uploads", () => {
     const authed = await fetch(baseUrl + up.body.attachment.url, { headers: { cookie: alice.cookie } });
     assert.equal(authed.status, 200);
     assert.match(authed.headers.get("content-disposition"), /attachment/);
+    assert.equal(await authed.text(), "%PDF-1.4 test");
+
+    // Byte ranges (needed for seeking in audio/video) and revalidation.
+    const url = baseUrl + up.body.attachment.url;
+    const part = await fetch(url, { headers: { cookie: alice.cookie, range: "bytes=5-7" } });
+    assert.equal(part.status, 206);
+    assert.equal(part.headers.get("content-range"), "bytes 5-7/13");
+    assert.equal(await part.text(), "1.4");
+    const tail = await fetch(url, { headers: { cookie: alice.cookie, range: "bytes=-4" } });
+    assert.equal(await tail.text(), "test");
+    assert.equal((await fetch(url, { headers: { cookie: alice.cookie, range: "bytes=99-" } })).status, 416);
+    const etag = authed.headers.get("etag");
+    assert.equal((await fetch(url, { headers: { cookie: alice.cookie, "if-none-match": etag } })).status, 304);
+    assert.equal((await fetch(baseUrl + "/uploads/" + "0".repeat(32) + ".pdf", { headers: { cookie: alice.cookie } })).status, 404);
   });
 
   test("forged attachment urls are rejected", async () => {
@@ -316,5 +325,27 @@ describe("groups + admin controls", () => {
     const g = (await bob.get(`/api/conversations/${group._id}`)).body.conversation;
     assert.ok(g.participants.some((p) => p.role === "admin"));
     assert.equal((await bob.del(`/api/conversations/${group._id}/members/${carolUser._id}`)).status, 204);
+  });
+});
+
+describe("socket tickets", () => {
+  test("a ticket opens a socket without the cookie, but is refused by the REST API", async () => {
+    const r = await alice.get("/api/auth/socket-token");
+    assert.equal(r.status, 200);
+    assert.equal(typeof r.body.token, "string");
+    assert.equal((await fetch(baseUrl + "/api/auth/socket-token")).status, 401);
+
+    const s = ioClient(baseUrl, { auth: { token: r.body.token }, transports: ["websocket"], forceNew: true });
+    sockets.push(s);
+    const init = await once(s, "presence:init");
+    assert.ok(Array.isArray(init.online));
+
+    const asBearer = await fetch(baseUrl + "/api/conversations", { headers: { authorization: `Bearer ${r.body.token}` } });
+    assert.equal(asBearer.status, 401);
+
+    const bad = ioClient(baseUrl, { auth: { token: "nope" }, transports: ["websocket"], forceNew: true });
+    sockets.push(bad);
+    const err = await once(bad, "connect_error");
+    assert.equal(err.message, "unauthorized");
   });
 });

@@ -8,10 +8,29 @@ export function signToken(userId) {
   return jwt.sign({ sub: String(userId) }, env.jwtSecret, { expiresIn: env.jwtExpiresIn });
 }
 
+const SOCKET_AUDIENCE = "socket";
+
+/** Verify a session token. Tokens issued for another purpose (e.g. socket tickets) are rejected. */
 export function verifyToken(token) {
   try {
     const payload = jwt.verify(token, env.jwtSecret);
-    return payload?.sub || null;
+    return payload && !payload.aud ? payload.sub || null : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A two-minute ticket that only opens a realtime socket. It lets the browser connect
+ * straight to the API host when the app itself is served from another domain
+ * (Vercel → Render), where the session cookie isn't sent.
+ */
+export const signSocketTicket = (userId) =>
+  jwt.sign({ sub: String(userId) }, env.jwtSecret, { expiresIn: "2m", audience: SOCKET_AUDIENCE });
+
+export function verifySocketTicket(token) {
+  try {
+    return jwt.verify(token, env.jwtSecret, { audience: SOCKET_AUDIENCE })?.sub || null;
   } catch {
     return null;
   }

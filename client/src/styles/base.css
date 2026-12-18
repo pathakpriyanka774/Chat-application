@@ -585,3 +585,38 @@ textarea.input {
     scroll-behavior: auto !important;
   }
 }
+
+/* Startup splash (shown before any page stylesheet has loaded) */
+.splash {
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+.splash-inner {
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding: 24px;
+  text-align: center;
+}
+.splash img {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.splash-note {
+  max-width: 30ch;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.5;
+  animation: splash-note-in 0.4s ease both;
+}
+@keyframes splash-note-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes breathe {
+  50% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+}

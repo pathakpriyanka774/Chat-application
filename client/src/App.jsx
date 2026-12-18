@@ -23,9 +23,17 @@ function useThemeSync() {
 }
 
 function Splash() {
+  const waking = useAuth((s) => s.waking);
   return (
     <div className="splash" aria-busy="true" aria-label="Loading ChitChat">
-      <img src="/logo.svg" alt="" width="56" height="56" />
+      <div className="splash-inner">
+        <img src="/logo.svg" alt="" width="56" height="56" />
+        {waking && (
+          <p className="splash-note" role="status">
+            Starting the server. This can take up to a minute after a quiet spell.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

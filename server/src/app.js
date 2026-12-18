@@ -9,13 +9,12 @@ import { env } from "./config/env.js";
 import { requireAuth } from "./middleware/auth.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
 import routes from "./routes/index.js";
-
-const INLINE_PREFIXES = ["image/", "audio/", "video/"];
+import { serveUpload } from "./services/storage.js";
 
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", 1);
+  app.set("trust proxy", env.trustProxy);
 
   app.use(
     helmet({
@@ -35,23 +34,8 @@ export function createApp() {
 
   app.use("/api", routes);
 
-  // Uploaded files need a session. Names are random and immutable, so cache hard.
-  app.use(
-    "/uploads",
-    requireAuth,
-    express.static(env.uploadDir, {
-      immutable: true,
-      maxAge: "365d",
-      index: false,
-      setHeaders(res, filePath) {
-        res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
-        const type = String(res.getHeader("Content-Type") || "");
-        if (!INLINE_PREFIXES.some((p) => type.startsWith(p))) {
-          res.setHeader("Content-Disposition", `attachment; filename="${path.basename(filePath)}"`);
-        }
-      },
-    })
-  );
+  // Uploaded files need a session. Names are random and immutable, so they cache hard.
+  app.get("/uploads/:name", requireAuth, serveUpload);
 
   // In production the API also serves the built React app (same origin = simple cookies, no CORS).
   if (fs.existsSync(env.clientDist)) {

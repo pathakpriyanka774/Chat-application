@@ -1,11 +1,9 @@
-import fs from "node:fs";
-import path from "node:path";
 import mongoose from "mongoose";
-import { env } from "../config/env.js";
 import { Conversation } from "../models/Conversation.js";
 import { Message } from "../models/Message.js";
 import { PUBLIC_USER_FIELDS } from "../models/User.js";
 import { UPLOAD_URL_RE } from "../middleware/upload.js";
+import { filesExist } from "./storage.js";
 import { emitToConversation, onlineAmong } from "../socket/index.js";
 import { badRequest, extractLinks, isObjectId, notFound } from "../utils/http.js";
 import { MESSAGE_POPULATE, toConversationDTO, toMessageDTO, toSharedConversationDTO } from "./serialize.js";
@@ -76,12 +74,10 @@ export async function loadMessageDTO(messageId, extra) {
   return toMessageDTO(m, extra);
 }
 
-function assertAttachmentsExist(attachments) {
-  for (const a of attachments) {
-    if (!UPLOAD_URL_RE.test(a.url)) throw badRequest("Invalid attachment");
-    const file = path.join(env.uploadDir, path.basename(a.url));
-    if (!fs.existsSync(file)) throw badRequest("Attachment not found — please upload it again");
-  }
+async function assertAttachmentsExist(attachments) {
+  if (attachments.some((a) => !UPLOAD_URL_RE.test(a.url))) throw badRequest("Invalid attachment");
+  const names = attachments.map((a) => a.url.slice("/uploads/".length));
+  if (!(await filesExist(names))) throw badRequest("Attachment not found — please upload it again");
 }
 
 /**
@@ -98,7 +94,7 @@ export async function createMessage({
   kind = "user",
   clientId,
 }) {
-  assertAttachmentsExist(attachments);
+  await assertAttachmentsExist(attachments);
 
   if (replyTo && !(await Message.exists({ _id: replyTo, conversation: conv._id }))) {
     throw badRequest("The message you replied to no longer exists");

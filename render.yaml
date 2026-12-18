@@ -1,0 +1,32 @@
+# Render Blueprint: the API + realtime server.
+# Render dashboard → New → Blueprint → pick this repository.
+services:
+  - type: web
+    name: chitchat-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    # Loads the demo workspace on first start (only while the database has no users).
+    startCommand: npm run seed -- --if-empty && npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "24"
+      - key: JWT_SECRET
+        generateValue: true
+      # Requests arrive through Vercel's proxy and then Render's.
+      - key: TRUST_PROXY
+        value: "2"
+      - key: MAX_UPLOAD_MB
+        value: "25"
+      # Set in the dashboard: your MongoDB Atlas connection string.
+      - key: MONGO_URL
+        sync: false
+      # Set in the dashboard: your Vercel address, e.g. https://chitchat.vercel.app
+      - key: CLIENT_ORIGIN
+        sync: false

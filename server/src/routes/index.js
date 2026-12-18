@@ -26,6 +26,7 @@ router.post("/auth/login", authLimiter, validate(auth.loginSchema), auth.login);
 router.post("/auth/logout", auth.logout);
 router.get("/auth/session", auth.session);
 router.get("/auth/me", requireAuth, auth.me);
+router.get("/auth/socket-token", requireAuth, auth.socketTicket);
 router.post("/auth/password", requireAuth, authLimiter, validate(auth.passwordSchema), auth.changePassword);
 
 // Everything below needs a session

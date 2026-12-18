@@ -15,7 +15,9 @@ export function useRealtime() {
   navRef.current = navigate;
 
   useEffect(() => {
-    const socket = connectSocket();
+    let socket = null;
+    let cancelled = false;
+    let retry;
     const chat = useChat.getState;
     let connectedBefore = false;
 
@@ -68,8 +70,22 @@ export function useRealtime() {
       "presence:init": ({ online }) => chat().initPresence(online),
       "user:updated": (u) => chat().userUpdated(u),
     };
-    for (const [event, fn] of Object.entries(handlers)) socket.on(event, fn);
-    if (socket.connected) connectedBefore = true;
+    const attach = (attempt = 0) =>
+      connectSocket().then(
+        (s) => {
+          if (cancelled || !s) return;
+          socket = s;
+          for (const [event, fn] of Object.entries(handlers)) s.on(event, fn);
+          if (s.connected) connectedBefore = true;
+        },
+        (err) => {
+          if (cancelled) return;
+          if (err?.status === 401) return useAuth.getState().expire();
+          // Server unreachable or still waking up: try again with backoff.
+          retry = setTimeout(() => attach(attempt + 1), Math.min(30_000, 2_000 * 2 ** attempt));
+        }
+      );
+    attach();
 
     const prune = setInterval(() => chat().pruneTyping(), 2000);
     const onVisible = () => {
@@ -80,7 +96,9 @@ export function useRealtime() {
     window.addEventListener("focus", onVisible);
 
     return () => {
-      for (const [event, fn] of Object.entries(handlers)) socket.off(event, fn);
+      cancelled = true;
+      clearTimeout(retry);
+      if (socket) for (const [event, fn] of Object.entries(handlers)) socket.off(event, fn);
       clearInterval(prune);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);

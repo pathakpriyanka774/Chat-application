@@ -1,10 +1,7 @@
-import crypto from "node:crypto";
-import fs from "node:fs";
 import multer from "multer";
 import { env } from "../config/env.js";
+import { randomFileName, removeFile, saveStream } from "../services/storage.js";
 import { badRequest } from "../utils/http.js";
-
-fs.mkdirSync(env.uploadDir, { recursive: true });
 
 /**
  * Allow-list of MIME types → stored extension. SVG and HTML are deliberately
@@ -48,13 +45,20 @@ export function kindForMime(mime) {
   return "file";
 }
 
-const storage = multer.diskStorage({
-  destination: env.uploadDir,
-  filename: (_req, file, cb) => {
-    const ext = ALLOWED_MIME[baseMime(file.mimetype)];
-    cb(null, `${crypto.randomBytes(16).toString("hex")}.${ext}`);
+/** Multer storage engine that streams straight into GridFS (no temp files, no buffering). */
+const storage = {
+  _handleFile(req, file, cb) {
+    const mime = baseMime(file.mimetype);
+    const filename = randomFileName(ALLOWED_MIME[mime]);
+    saveStream(file.stream, { filename, contentType: mime, owner: req.userId }).then(
+      ({ size }) => cb(null, { filename, size }),
+      (err) => removeFile(filename).finally(() => cb(err))
+    );
   },
-});
+  _removeFile(_req, file, cb) {
+    removeFile(file.filename).then(() => cb(null), cb);
+  },
+};
 
 export const upload = multer({
   storage,

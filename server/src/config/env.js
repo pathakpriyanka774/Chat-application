@@ -25,7 +25,11 @@ export const env = Object.freeze({
     .map((s) => s.trim())
     .filter(Boolean),
   maxUploadBytes: (Number(process.env.MAX_UPLOAD_MB) || 25) * 1024 * 1024,
-  uploadDir: process.env.UPLOAD_DIR ? path.resolve(process.env.UPLOAD_DIR) : path.join(root, "uploads"),
+  // Proxies in front of the app: 1 on Render alone, 2 when Vercel rewrites to Render.
+  trustProxy: Number(process.env.TRUST_PROXY ?? 1),
+  // Where browsers should open the realtime socket when the app is served from another host.
+  // Render sets RENDER_EXTERNAL_URL automatically. Empty = same origin.
+  publicUrl: (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "").replace(/\/$/, ""),
   clientDist: path.resolve(root, "../client/dist"),
   cookieName: "cc_session",
 });
