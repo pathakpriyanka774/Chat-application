@@ -536,6 +536,23 @@ describe("groups + admin controls", () => {
   });
 });
 
+describe("chats from before encryption", () => {
+  test("a conversation with no key epoch stored gets its first key and accepts messages", async () => {
+    const r = await bob.post("/api/conversations/direct", { userId: carolUser._id });
+    const convId = r.body.conversation._id;
+    // What a chat created by the pre-encryption version looks like in the database.
+    await mongoose.connection.collection("conversations").updateOne(
+      { _id: new mongoose.Types.ObjectId(convId) },
+      { $unset: { keyEpoch: "", keyEpochMembers: "" } }
+    );
+    const sent = await bob.send(convId, "first encrypted message");
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    assert.equal(sent.body.message.e2ee.epoch, 1);
+    const { items } = (await carol.get(`/api/conversations/${convId}/messages`)).body;
+    assert.equal(await carol.read(items.at(-1)), "first encrypted message");
+  });
+});
+
 describe("socket tickets", () => {
   test("a ticket opens a socket without the cookie, but is refused by the REST API", async () => {
     const r = await alice.get("/api/auth/socket-token");

@@ -74,13 +74,16 @@ export async function rotate(req, res) {
   }
 
   const recipients = [...given].map((id) => new mongoose.Types.ObjectId(id));
+  // Chats created before encryption have no keyEpoch stored at all; for them, epoch 1 is
+  // claimed against "missing" (null matches a missing field), not against a stored 0.
+  const previous = epoch === 1 ? { $in: [0, null] } : epoch - 1;
   const updated = await Conversation.findOneAndUpdate(
-    { _id: conv._id, keyEpoch: epoch - 1 },
+    { _id: conv._id, keyEpoch: previous },
     { $set: { keyEpoch: epoch, keyEpochMembers: recipients } },
     { returnDocument: "after" }
   );
   if (!updated) {
-    throw conflict("Someone else just updated the conversation key.", { code: "E2EE_STALE_KEY", keyEpoch: conv.keyEpoch });
+    throw conflict("Someone else just updated the conversation key.", { code: "E2EE_STALE_KEY", keyEpoch: conv.keyEpoch || 0 });
   }
   try {
     await ConversationKey.insertMany(
