@@ -1,6 +1,5 @@
 import { Bell, KeyRound, LoaderCircle, LogOut, Monitor, Moon, Palette, Sun, Keyboard } from "lucide-react";
 import { useState } from "react";
-import { api } from "../../lib/api";
 import { useAuth } from "../../store/auth";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
@@ -34,7 +33,7 @@ function PasswordForm() {
         e.preventDefault();
         setBusy(true);
         try {
-          await api("/auth/password", { method: "POST", body: values });
+          await useAuth.getState().changePassword(values.currentPassword, values.newPassword);
           toast.success("Password changed");
           setOpen(false);
           setValues({ currentPassword: "", newPassword: "" });
@@ -44,6 +43,7 @@ function PasswordForm() {
         setBusy(false);
       }}
     >
+      <p className="panel-hint">Your messages stay readable: your encryption keys are re-locked with the new password on this device.</p>
       <label className="field">
         <span>Current password</span>
         <input className="input" type="password" autoComplete="current-password" value={values.currentPassword} onChange={(e) => setValues((v) => ({ ...v, currentPassword: e.target.value }))} />

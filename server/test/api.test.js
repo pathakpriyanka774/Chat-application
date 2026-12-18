@@ -1,11 +1,17 @@
 /**
  * End-to-end API + realtime tests. Needs a MongoDB; uses a throwaway database.
  *   TEST_MONGO_URL=mongodb://127.0.0.1:27017 npm test
+ *
+ * Test users get real end-to-end keys (shared/e2ee-core.js), so these tests also exercise
+ * the encryption scheme against the real API: the server only ever sees ciphertext.
  */
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
 import { after, before, describe, test } from "node:test";
+import bcrypt from "bcryptjs";
 import { io as ioClient } from "socket.io-client";
+import * as e2ee from "../src/shared/e2ee-core.js";
 
 const base = process.env.TEST_MONGO_URL || "mongodb://127.0.0.1:27017";
 process.env.MONGO_URL = `${base.replace(/\/$/, "")}/chitchat_test_${process.pid}`;
@@ -15,13 +21,16 @@ process.env.NODE_ENV = "test";
 const { connectDB } = await import("../src/config/db.js");
 const { createApp } = await import("../src/app.js");
 const { initSocket } = await import("../src/socket/index.js");
+const { Message } = await import("../src/models/Message.js");
+const { User } = await import("../src/models/User.js");
 const mongoose = (await import("mongoose")).default;
 
 let server;
 let baseUrl;
 const sockets = [];
+const KDF = { iterations: 100_000 }; // the server's minimum; keeps the suite fast
 
-/** Tiny client with its own cookie jar. */
+/** Tiny client with its own cookie jar and its own end-to-end keys. */
 function client() {
   let cookie = "";
   const call = async (method, path, body, { form } = {}) => {
@@ -35,7 +44,7 @@ function client() {
     const text = await res.text();
     return { status: res.status, body: text ? JSON.parse(text) : null };
   };
-  return {
+  const c = {
     get: (p) => call("GET", p),
     post: (p, b, o) => call("POST", p, b, o),
     patch: (p, b) => call("PATCH", p, b),
@@ -48,7 +57,101 @@ function client() {
       sockets.push(s);
       return s;
     },
+    id: null,
+    identity: null, // { publicKeys, keys: { dh, sign } }
+    convKeys: new Map(),
   };
+
+  /** Register the way the browser does: derived secret + sealed private keys. */
+  c.register = async ({ username, email, password = "password123", displayName }) => {
+    const kdf = { ...e2ee.newKdfParams(), ...KDF };
+    const { authSecret, vaultKey } = await e2ee.deriveAccountKeys(password, kdf);
+    const id = await e2ee.generateIdentity();
+    const r = await c.post("/api/auth/register", {
+      username,
+      email,
+      displayName,
+      password: authSecret,
+      kdf,
+      publicKeys: id.publicKeys,
+      keyVault: await e2ee.sealVault(vaultKey, id.secret),
+    });
+    if (r.status === 201) {
+      c.id = r.body.user._id;
+      c.identity = { publicKeys: id.publicKeys, keys: await e2ee.importIdentity(id.secret) };
+    }
+    return r;
+  };
+
+  /** Use the current epoch key, creating a new epoch when membership no longer matches. */
+  c.epochKey = async (convId) => {
+    const conv = (await c.get(`/api/conversations/${convId}`)).body.conversation;
+    const members = conv.participants.filter((p) => p.user.publicKeys).map((p) => p.user);
+    const covered = new Set(conv.keyEpochMembers);
+    const current = conv.keyEpoch && members.length === covered.size && members.every((u) => covered.has(u._id));
+    if (current) return { epoch: conv.keyEpoch, key: await c.keyFor(convId, conv.keyEpoch) };
+
+    const epoch = conv.keyEpoch + 1;
+    const raw = e2ee.newConversationKey();
+    const entries = await Promise.all(
+      members.map((u) =>
+        e2ee.wrapConversationKey({ raw, convId, epoch, recipientId: u._id, recipientDhPub: u.publicKeys.dh, signKey: c.identity.keys.sign })
+      )
+    );
+    const r = await c.post(`/api/conversations/${convId}/keys`, { epoch, entries });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const key = await e2ee.importConversationKey(raw);
+    c.convKeys.set(`${convId}:${epoch}`, key);
+    return { epoch, key };
+  };
+
+  c.keyFor = async (convId, epoch) => {
+    const cached = c.convKeys.get(`${convId}:${epoch}`);
+    if (cached) return cached;
+    const r = await c.get(`/api/conversations/${convId}/keys?epoch=${epoch}`);
+    const entry = r.body.keys?.[0];
+    if (!entry) return null;
+    const key = await e2ee.unwrapConversationKey({
+      entry,
+      convId,
+      epoch,
+      myId: c.id,
+      myDhKey: c.identity.keys.dh,
+      myDhPub: c.identity.publicKeys.dh,
+      creatorSignPub: r.body.creators[entry.createdBy],
+    });
+    c.convKeys.set(`${convId}:${epoch}`, key);
+    return key;
+  };
+
+  c.seal = async (convId, payload) => {
+    const { epoch, key } = await c.epochKey(convId);
+    return e2ee.encryptMessage({ key, convId, senderId: c.id, epoch, payload, signKey: c.identity.keys.sign });
+  };
+
+  /** Send an encrypted message (text + optional extra fields). */
+  c.send = async (convId, text, extra = {}) =>
+    c.post(`/api/conversations/${convId}/messages`, {
+      e2ee: await c.seal(convId, { t: text }),
+      hasLinks: /https?:\/\//.test(text),
+      ...extra,
+    });
+
+  /** Decrypt a message DTO; returns its text, or null if I have no key for it. */
+  c.read = async (m) => {
+    const key = await c.keyFor(m.conversation, m.e2ee.epoch);
+    if (!key) return null;
+    const { payload, verified } = await e2ee.decryptMessage({
+      key,
+      convId: m.conversation,
+      senderId: m.sender._id,
+      e2ee: m.e2ee,
+      senderSignPub: m.sender.publicKeys?.sign,
+    });
+    assert.equal(verified, true, "sender signature must verify");
+    return payload.t;
+  };
+  return c;
 }
 
 const once = (socket, event, predicate = () => true, ms = 3000) =>
@@ -87,30 +190,66 @@ const carol = client();
 let aliceUser, bobUser, carolUser, direct;
 
 describe("auth", () => {
-  test("register validates input", async () => {
-    const r = await alice.post("/api/auth/register", { username: "a", email: "nope", password: "short" });
+  test("register validates input, including the derived secret and key material", async () => {
+    assert.equal((await alice.post("/api/auth/register", { username: "a", email: "nope", password: "short" })).status, 400);
+    // A raw password instead of the derived secret is refused.
+    const r = await alice.post("/api/auth/register", { username: "alice", email: "alice@test.dev", password: "password123" });
     assert.equal(r.status, 400);
   });
 
-  test("register sets an httpOnly session cookie and never returns the password", async () => {
-    const r = await alice.post("/api/auth/register", { username: "alice", email: "alice@test.dev", password: "password123", displayName: "Alice" });
+  test("register stores public keys and a sealed vault, never the password", async () => {
+    const r = await alice.register({ username: "alice", email: "alice@test.dev", displayName: "Alice" });
     assert.equal(r.status, 201);
     assert.equal(r.body.user.password, undefined);
+    assert.ok(r.body.user.publicKeys.dh && r.body.user.publicKeys.sign);
+    assert.ok(r.body.user.keyVault.ct);
     assert.match(alice.cookie, /^cc_session=/);
     aliceUser = r.body.user;
-    bobUser = (await bob.post("/api/auth/register", { username: "bob", email: "bob@test.dev", password: "password123" })).body.user;
-    carolUser = (await carol.post("/api/auth/register", { username: "carol", email: "carol@test.dev", password: "password123" })).body.user;
+    bobUser = (await bob.register({ username: "bob", email: "bob@test.dev" })).body.user;
+    carolUser = (await carol.register({ username: "carol", email: "carol@test.dev" })).body.user;
   });
 
   test("duplicate usernames are rejected case-insensitively", async () => {
-    const r = await client().post("/api/auth/register", { username: "ALICE", email: "other@test.dev", password: "password123" });
-    assert.equal(r.status, 409);
+    assert.equal((await client().register({ username: "ALICE", email: "other@test.dev" })).status, 409);
   });
 
-  test("login by username or email; wrong password is 401", async () => {
-    assert.equal((await client().post("/api/auth/login", { identifier: "Alice", password: "password123" })).status, 200);
-    assert.equal((await client().post("/api/auth/login", { identifier: "alice@test.dev", password: "password123" })).status, 200);
-    assert.equal((await client().post("/api/auth/login", { identifier: "alice", password: "wrong-password" })).status, 401);
+  test("prelogin gives the salt; login with the derived secret opens the vault", async () => {
+    const pre = await client().post("/api/auth/prelogin", { identifier: "Alice" });
+    assert.equal(pre.body.kdf.iterations, KDF.iterations);
+    const { authSecret, vaultKey } = await e2ee.deriveAccountKeys("password123", pre.body.kdf);
+    const fresh = client();
+    const r = await fresh.post("/api/auth/login", { identifier: "alice@test.dev", password: authSecret });
+    assert.equal(r.status, 200);
+    const secret = await e2ee.openVault(vaultKey, r.body.user.keyVault);
+    assert.ok(secret.dh && secret.sign);
+
+    const wrong = await e2ee.deriveAccountKeys("wrong-password", pre.body.kdf);
+    assert.equal((await client().post("/api/auth/login", { identifier: "alice", password: wrong.authSecret })).status, 401);
+  });
+
+  test("prelogin doesn't reveal whether an account exists", async () => {
+    const a = await client().post("/api/auth/prelogin", { identifier: "nobody" });
+    const b = await client().post("/api/auth/prelogin", { identifier: "nobody" });
+    assert.equal(a.status, 200);
+    assert.equal(a.body.kdf.salt, b.body.kdf.salt); // stable, like a real account's
+  });
+
+  test("an account from before encryption is upgraded on its next login", async () => {
+    await User.create({ username: "oldtimer", email: "old@test.dev", password: await bcrypt.hash("oldpass123", 10) });
+    assert.deepEqual((await client().post("/api/auth/prelogin", { identifier: "oldtimer" })).body, { legacy: true });
+    assert.equal((await client().post("/api/auth/login", { identifier: "oldtimer", password: "oldpass123" })).status, 400);
+
+    const kdf = { ...e2ee.newKdfParams(), ...KDF };
+    const { authSecret, vaultKey } = await e2ee.deriveAccountKeys("oldpass123", kdf);
+    const id = await e2ee.generateIdentity();
+    const upgrade = { password: authSecret, kdf, publicKeys: id.publicKeys, keyVault: await e2ee.sealVault(vaultKey, id.secret) };
+    const r = await client().post("/api/auth/login", { identifier: "oldtimer", password: "oldpass123", upgrade });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.publicKeys.dh, id.publicKeys.dh);
+    // From now on only the derived secret works.
+    assert.equal((await client().post("/api/auth/login", { identifier: "oldtimer", password: authSecret })).status, 200);
+    assert.equal((await client().post("/api/auth/login", { identifier: "oldtimer", password: "oldpass123" })).status, 401);
+    await User.deleteOne({ username: "oldtimer" });
   });
 
   test("session endpoint answers visitors without an error", async () => {
@@ -125,9 +264,10 @@ describe("auth", () => {
 });
 
 describe("users", () => {
-  test("directory excludes me and treats search as literal text", async () => {
+  test("directory excludes me, shares public keys, and treats search as literal text", async () => {
     const r = await alice.get("/api/users");
     assert.deepEqual(r.body.users.map((u) => u.username).sort(), ["bob", "carol"]);
+    assert.ok(r.body.users.every((u) => u.publicKeys?.dh && !u.keyVault));
     const evil = await alice.get("/api/users?search=" + encodeURIComponent("(a+)+$"));
     assert.equal(evil.status, 200);
     assert.equal(evil.body.users.length, 0);
@@ -150,14 +290,36 @@ describe("direct chat + realtime", () => {
     assert.equal(r2.status, 200);
     assert.equal(r1.body.conversation._id, r2.body.conversation._id);
     direct = r1.body.conversation;
+    assert.equal(direct.keyEpoch, 0);
   });
 
-  test("non-members cannot read the conversation", async () => {
+  test("non-members cannot read the conversation or its keys", async () => {
     assert.equal((await carol.get(`/api/conversations/${direct._id}/messages`)).status, 404);
-    assert.equal((await carol.post(`/api/conversations/${direct._id}/messages`, { text: "sneaky" })).status, 404);
+    assert.equal((await carol.get(`/api/conversations/${direct._id}/keys`)).status, 404);
+    const fake = { v: 1, epoch: 1, iv: "AAAAAAAAAAAAAAAA", ct: "AAAA", sig: "AAAA" };
+    assert.equal((await carol.post(`/api/conversations/${direct._id}/messages`, { e2ee: fake })).status, 404);
   });
 
-  test("message is pushed to the recipient and marked delivered", async () => {
+  test("plaintext is refused, and so is a key the conversation doesn't use", async () => {
+    assert.equal((await alice.post(`/api/conversations/${direct._id}/messages`, { text: "plain" })).status, 400);
+    const fake = { v: 1, epoch: 1, iv: "AAAAAAAAAAAAAAAA", ct: "AAAA", sig: "AAAA" };
+    const r = await alice.post(`/api/conversations/${direct._id}/messages`, { e2ee: fake });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.details.code, "E2EE_STALE_KEY");
+  });
+
+  test("key rotation must cover exactly the members, and only one rotation wins", async () => {
+    const raw = e2ee.newConversationKey();
+    const wrap = (u) =>
+      e2ee.wrapConversationKey({ raw, convId: direct._id, epoch: 1, recipientId: u._id, recipientDhPub: u.publicKeys.dh, signKey: alice.identity.keys.sign });
+    const onlyMe = await alice.post(`/api/conversations/${direct._id}/keys`, { epoch: 1, entries: [await wrap(aliceUser)] });
+    assert.equal(onlyMe.status, 409);
+    const withCarol = [await wrap(aliceUser), await wrap(bobUser), await wrap(carolUser)];
+    assert.equal((await alice.post(`/api/conversations/${direct._id}/keys`, { epoch: 1, entries: withCarol })).status, 409);
+    assert.equal((await alice.post(`/api/conversations/${direct._id}/keys`, { epoch: 2, entries: withCarol.slice(0, 2) })).status, 409);
+  });
+
+  test("message is encrypted end to end, pushed live and marked delivered", async () => {
     aSock = alice.socket();
     bSock = bob.socket();
     await Promise.all([connected(aSock), connected(bSock)]);
@@ -165,12 +327,22 @@ describe("direct chat + realtime", () => {
 
     const incoming = once(bSock, "message:new");
     const delivered = once(aSock, "receipt", (r) => r.userId === bobUser._id && r.lastDeliveredAt);
-    const r = await alice.post(`/api/conversations/${direct._id}/messages`, { text: "Hi Bob https://example.com/x", clientId: "c1" });
+    const r = await alice.send(direct._id, "Hi Bob https://example.com/x", { clientId: "c1" });
     assert.equal(r.status, 201);
     assert.equal(r.body.message.clientId, "c1");
-    assert.deepEqual(r.body.message.links, ["https://example.com/x"]);
-    assert.equal((await incoming).text, "Hi Bob https://example.com/x");
+    assert.equal(r.body.message.text, "");
+    assert.equal(r.body.message.hasLinks, true);
+    assert.equal(await bob.read(await incoming), "Hi Bob https://example.com/x");
     await delivered;
+  });
+
+  test("the database holds ciphertext only", async () => {
+    const stored = await Message.find({ conversation: direct._id }).lean();
+    assert.ok(stored.length > 0);
+    for (const m of stored) {
+      assert.equal(m.text, "");
+      assert.ok(!JSON.stringify(m).includes("Hi Bob"));
+    }
   });
 
   test("unread count, then read receipt resets it", async () => {
@@ -193,18 +365,23 @@ describe("direct chat + realtime", () => {
 
   test("reply, react, edit, pin, delete", async () => {
     const first = (await alice.get(`/api/conversations/${direct._id}/messages`)).body.items[0];
-    const reply = await bob.post(`/api/conversations/${direct._id}/messages`, { text: "Hey!", replyTo: first._id });
+    const reply = await bob.send(direct._id, "Hey!", { replyTo: first._id });
+    assert.equal(reply.status, 201);
     assert.equal(reply.body.message.replyTo._id, first._id);
     assert.equal(reply.body.message.replyTo.sender.displayName, "Alice");
+    // The quoted preview carries the original ciphertext, which the reader decrypts.
+    const quoted = { ...reply.body.message.replyTo, conversation: direct._id };
+    assert.equal(await bob.read(quoted), "Hi Bob https://example.com/x");
 
     const reacted = await bob.post(`/api/messages/${first._id}/reactions`, { emoji: "🔥" });
     assert.deepEqual(reacted.body.message.reactions, [{ emoji: "🔥", user: bobUser._id }]);
     const unreacted = await bob.post(`/api/messages/${first._id}/reactions`, { emoji: "🔥" });
     assert.equal(unreacted.body.message.reactions.length, 0);
 
-    assert.equal((await bob.patch(`/api/messages/${first._id}`, { text: "hijack" })).status, 403);
-    const edited = await alice.patch(`/api/messages/${first._id}`, { text: "Hi Bob (edited)" });
+    assert.equal((await bob.patch(`/api/messages/${first._id}`, { e2ee: await bob.seal(direct._id, { t: "hijack" }) })).status, 403);
+    const edited = await alice.patch(`/api/messages/${first._id}`, { e2ee: await alice.seal(direct._id, { t: "Hi Bob (edited)" }) });
     assert.ok(edited.body.message.editedAt);
+    assert.equal(await bob.read(edited.body.message), "Hi Bob (edited)");
 
     assert.equal((await bob.post(`/api/messages/${first._id}/pin`)).body.pinned, true);
     assert.equal((await alice.get(`/api/conversations/${direct._id}/pins`)).body.items.length, 1);
@@ -212,36 +389,39 @@ describe("direct chat + realtime", () => {
     assert.equal((await bob.del(`/api/messages/${first._id}`)).status, 403);
     const deleted = await alice.del(`/api/messages/${first._id}`);
     assert.equal(deleted.body.message.deleted, true);
-    assert.equal(deleted.body.message.text, "");
+    assert.equal(deleted.body.message.e2ee, null);
     assert.equal((await alice.get(`/api/conversations/${direct._id}/pins`)).body.items.length, 0);
   });
 
   test("threads stay out of the main timeline", async () => {
-    const root = (await alice.post(`/api/conversations/${direct._id}/messages`, { text: "Thread root" })).body.message;
+    const root = (await alice.send(direct._id, "Thread root")).body.message;
     const updated = once(aSock, "message:updated", (m) => m._id === root._id && m.threadCount === 1);
-    await bob.post(`/api/conversations/${direct._id}/messages`, { text: "in thread", threadRoot: root._id });
+    await bob.send(direct._id, "in thread", { threadRoot: root._id });
     await updated;
     const main = (await alice.get(`/api/conversations/${direct._id}/messages`)).body.items;
-    assert.ok(!main.some((m) => m.text === "in thread"));
+    const texts = await Promise.all(main.filter((m) => m.e2ee).map(alice.read));
+    assert.ok(!texts.includes("in thread"));
     const thread = (await alice.get(`/api/conversations/${direct._id}/messages?thread=${root._id}`)).body;
     assert.equal(thread.root.threadCount, 1);
-    assert.equal(thread.items[0].text, "in thread");
-  });
-
-  test("search is scoped and literal", async () => {
-    const r = await alice.get(`/api/conversations/${direct._id}/messages/search?q=thread`);
-    assert.ok(r.body.items.length >= 1);
-    assert.equal((await alice.get(`/api/conversations/${direct._id}/messages/search?q=.*`)).body.items.length, 0);
+    assert.equal(await alice.read(thread.items[0]), "in thread");
   });
 
   test("pagination with before cursor", async () => {
-    for (let i = 0; i < 5; i++) await alice.post(`/api/conversations/${direct._id}/messages`, { text: `bulk ${i}` });
+    for (let i = 0; i < 5; i++) await alice.send(direct._id, `bulk ${i}`);
     const page1 = (await alice.get(`/api/conversations/${direct._id}/messages?limit=3`)).body;
     assert.equal(page1.items.length, 3);
     assert.equal(page1.hasMore, true);
-    assert.equal(page1.items[2].text, "bulk 4");
+    assert.equal(await alice.read(page1.items[2]), "bulk 4");
     const page2 = (await alice.get(`/api/conversations/${direct._id}/messages?limit=3&before=${page1.items[0].createdAt}`)).body;
-    assert.equal(page2.items[2].text, "bulk 1");
+    assert.equal(await alice.read(page2.items[2]), "bulk 1");
+  });
+
+  test("links tab finds encrypted messages that contain links", async () => {
+    const summary = (await alice.get(`/api/conversations/${direct._id}/media/summary`)).body.counts;
+    assert.equal(summary.link, 0); // the only message with a link was deleted
+    await bob.send(direct._id, "see https://chitchat.dev");
+    assert.equal((await alice.get(`/api/conversations/${direct._id}/media/summary`)).body.counts.link, 1);
+    assert.equal((await alice.get(`/api/conversations/${direct._id}/media?kind=link`)).body.items.length, 1);
   });
 
   test("clear chat only affects me", async () => {
@@ -252,45 +432,52 @@ describe("direct chat + realtime", () => {
 });
 
 describe("uploads", () => {
-  test("rejects dangerous types, accepts allowed ones, serves only with a session", async () => {
+  test("encrypted files are stored opaque and decrypt for members", async () => {
     const svg = new FormData();
     svg.append("file", new Blob(["<svg onload=alert(1)>"], { type: "image/svg+xml" }), "x.svg");
     assert.equal((await alice.post("/api/uploads", null, { form: svg })).status, 400);
 
-    const pdf = new FormData();
-    pdf.append("file", new Blob(["%PDF-1.4 test"], { type: "application/pdf" }), "Brief.pdf");
-    const up = await alice.post("/api/uploads", null, { form: pdf });
+    const plain = new TextEncoder().encode("%PDF-1.4 secret brief");
+    const enc = await e2ee.encryptFile(plain);
+    const form = new FormData();
+    form.append("kind", "file");
+    form.append("file", new Blob([enc.data], { type: "application/octet-stream" }), "blob");
+    const up = await alice.post("/api/uploads", null, { form });
     assert.equal(up.status, 201);
     assert.equal(up.body.attachment.kind, "file");
-    assert.equal(up.body.attachment.name, "Brief.pdf");
+    assert.equal(up.body.attachment.mime, "application/octet-stream");
 
-    const sent = await alice.post(`/api/conversations/${direct._id}/messages`, { attachments: [up.body.attachment] });
+    const { url, kind, size, mime } = up.body.attachment;
+    const payload = { t: "", a: [{ key: enc.key, iv: enc.iv, name: "Brief.pdf", mime: "application/pdf" }] };
+    const sent = await alice.post(`/api/conversations/${direct._id}/messages`, {
+      e2ee: await alice.seal(direct._id, payload),
+      attachments: [{ kind, url, size, mime, name: "leaked-name.pdf" }],
+    });
     assert.equal(sent.status, 201);
-    const summary = await alice.get(`/api/conversations/${direct._id}/media/summary`);
-    assert.equal(summary.body.counts.file, 1);
+    assert.equal(sent.body.message.attachments[0].name, undefined, "private fields are dropped");
+    assert.equal((await alice.get(`/api/conversations/${direct._id}/media/summary`)).body.counts.file, 1);
 
-    assert.equal((await fetch(baseUrl + up.body.attachment.url)).status, 401);
-    const authed = await fetch(baseUrl + up.body.attachment.url, { headers: { cookie: alice.cookie } });
+    assert.equal((await fetch(baseUrl + url)).status, 401);
+    const authed = await fetch(baseUrl + url, { headers: { cookie: bob.cookie } });
     assert.equal(authed.status, 200);
     assert.match(authed.headers.get("content-disposition"), /attachment/);
-    assert.equal(await authed.text(), "%PDF-1.4 test");
+    const bytes = new Uint8Array(await authed.arrayBuffer());
+    assert.ok(!new TextDecoder().decode(bytes).includes("secret brief"));
+    assert.equal(new TextDecoder().decode(await e2ee.decryptFile(bytes, enc.key, enc.iv)), "%PDF-1.4 secret brief");
 
-    // Byte ranges (needed for seeking in audio/video) and revalidation.
-    const url = baseUrl + up.body.attachment.url;
-    const part = await fetch(url, { headers: { cookie: alice.cookie, range: "bytes=5-7" } });
+    // Byte ranges and revalidation still work on stored files.
+    const part = await fetch(baseUrl + url, { headers: { cookie: alice.cookie, range: "bytes=0-3" } });
     assert.equal(part.status, 206);
-    assert.equal(part.headers.get("content-range"), "bytes 5-7/13");
-    assert.equal(await part.text(), "1.4");
-    const tail = await fetch(url, { headers: { cookie: alice.cookie, range: "bytes=-4" } });
-    assert.equal(await tail.text(), "test");
-    assert.equal((await fetch(url, { headers: { cookie: alice.cookie, range: "bytes=99-" } })).status, 416);
+    assert.equal(part.headers.get("content-range"), `bytes 0-3/${enc.data.length}`);
+    assert.equal((await fetch(baseUrl + url, { headers: { cookie: alice.cookie, range: "bytes=999999-" } })).status, 416);
     const etag = authed.headers.get("etag");
-    assert.equal((await fetch(url, { headers: { cookie: alice.cookie, "if-none-match": etag } })).status, 304);
+    assert.equal((await fetch(baseUrl + url, { headers: { cookie: alice.cookie, "if-none-match": etag } })).status, 304);
     assert.equal((await fetch(baseUrl + "/uploads/" + "0".repeat(32) + ".pdf", { headers: { cookie: alice.cookie } })).status, 404);
   });
 
   test("forged attachment urls are rejected", async () => {
     const r = await alice.post(`/api/conversations/${direct._id}/messages`, {
+      e2ee: await alice.seal(direct._id, { t: "" }),
       attachments: [{ kind: "image", url: "/uploads/../../etc/passwd" }],
     });
     assert.equal(r.status, 400);
@@ -307,18 +494,39 @@ describe("groups + admin controls", () => {
     assert.equal(group.role, "admin");
     const msgs = (await bob.get(`/api/conversations/${group._id}/messages`)).body.items;
     assert.equal(msgs[0].kind, "system");
+    assert.equal((await alice.send(group._id, "before carol joined")).status, 201);
   });
 
-  test("only admins add/remove members or pin", async () => {
+  test("a new member can't see or decrypt earlier messages, and gets the next key", async () => {
     assert.equal((await bob.post(`/api/conversations/${group._id}/members`, { userIds: [carolUser._id] })).status, 403);
     assert.equal((await alice.post(`/api/conversations/${group._id}/members`, { userIds: [carolUser._id] })).status, 200);
-    assert.equal((await carol.get(`/api/conversations/${group._id}`)).status, 200);
-    const msg = (await carol.post(`/api/conversations/${group._id}/messages`, { text: "hello all" })).body.message;
-    assert.equal((await carol.post(`/api/messages/${msg._id}/pin`)).status, 403);
+    const visible = (await carol.get(`/api/conversations/${group._id}/messages`)).body.items;
+    assert.ok(visible.every((m) => !m.e2ee), "earlier encrypted messages are hidden from new members");
+    assert.equal((await carol.get(`/api/conversations/${group._id}/keys?epoch=1`)).body.keys.length, 0);
+
+    // Alice's next message starts epoch 2, which includes Carol.
+    const msg = (await alice.send(group._id, "welcome carol")).body.message;
+    assert.equal(msg.e2ee.epoch, 2);
+    assert.equal(await carol.read(msg), "welcome carol");
+
+    const carolMsg = (await carol.send(group._id, "hello all")).body.message;
+    assert.equal(await bob.read(carolMsg), "hello all");
+    assert.equal((await carol.post(`/api/messages/${carolMsg._id}/pin`)).status, 403);
     assert.equal((await bob.del(`/api/conversations/${group._id}/members/${carolUser._id}`)).status, 403);
   });
 
+  test("a removed member gets no key for what's said after they leave", async () => {
+    assert.equal((await alice.del(`/api/conversations/${group._id}/members/${carolUser._id}`)).status, 204);
+    const msg = (await bob.send(group._id, "carol is gone")).body.message;
+    assert.equal(msg.e2ee.epoch, 3);
+    assert.equal(await alice.read(msg), "carol is gone");
+    assert.equal((await carol.get(`/api/conversations/${group._id}/keys`)).status, 404);
+    const stored = await mongoose.connection.db.collection("conversation_keys").countDocuments({ conversation: new mongoose.Types.ObjectId(group._id), epoch: 3, recipient: new mongoose.Types.ObjectId(carolUser._id) });
+    assert.equal(stored, 0);
+  });
+
   test("promote, then last admin leaving promotes someone else", async () => {
+    assert.equal((await alice.post(`/api/conversations/${group._id}/members`, { userIds: [carolUser._id] })).status, 200);
     assert.equal((await alice.patch(`/api/conversations/${group._id}/members/${bobUser._id}`, { role: "admin" })).status, 200);
     assert.equal((await alice.del(`/api/conversations/${group._id}/members/${aliceUser._id}`)).status, 204);
     assert.equal((await alice.get(`/api/conversations/${group._id}`)).status, 404);
@@ -347,5 +555,14 @@ describe("socket tickets", () => {
     sockets.push(bad);
     const err = await once(bad, "connect_error");
     assert.equal(err.message, "unauthorized");
+  });
+});
+
+describe("shared crypto module", () => {
+  test("client and server copies of e2ee-core.js are identical", () => {
+    const client = new URL("../../client/src/lib/e2ee-core.js", import.meta.url);
+    const server = new URL("../src/shared/e2ee-core.js", import.meta.url);
+    if (!fs.existsSync(client)) return; // the client folder isn't deployed with the server
+    assert.equal(fs.readFileSync(server, "utf8"), fs.readFileSync(client, "utf8"));
   });
 });

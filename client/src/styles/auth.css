@@ -210,3 +210,21 @@
     margin-bottom: 8px;
   }
 }
+
+.unlock-card {
+  min-height: 0;
+  grid-template-columns: 1fr;
+  max-width: 440px;
+}
+.link-btn {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--iris-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration: underline;
+}

@@ -1,6 +1,6 @@
 import { LoaderCircle, Mic, Paperclip, Pencil, Reply, SendHorizontal, Smile, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
-import { uploadFile } from "../../lib/api";
+import { uploadEncrypted } from "../../lib/e2ee";
 import { fileExt, formatBytes, formatDuration } from "../../lib/format";
 import { analyseAudio, imageSize, isImageFile } from "../../lib/media";
 import { messagePreview } from "../../lib/preview";
@@ -110,7 +110,7 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
     const update = (patch) => setFiles((fs) => fs.map((f) => (f.id === entry.id ? { ...f, ...patch } : f)));
     try {
       const [attachment, dims] = await Promise.all([
-        uploadFile(entry.file, { onProgress: (p) => update({ progress: p }), signal: entry.ctrl.signal }),
+        uploadEncrypted(entry.file, { onProgress: (p) => update({ progress: p }), signal: entry.ctrl.signal }),
         entry.image ? imageSize(entry.file) : {},
       ]);
       update({ status: "done", attachment: { ...attachment, ...dims } });
@@ -190,7 +190,7 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
       if (!rec || rec.elapsed < 0.6) return toast.info("Hold on a little longer to record a voice message");
       const ext = rec.mime.includes("mp4") ? "m4a" : rec.mime.includes("ogg") ? "ogg" : "webm";
       const file = new File([rec.blob], `voice-message.${ext}`, { type: rec.mime });
-      const [{ duration, waveform }, attachment] = await Promise.all([analyseAudio(rec.blob), uploadFile(file)]);
+      const [{ duration, waveform }, attachment] = await Promise.all([analyseAudio(rec.blob), uploadEncrypted(file, { kind: "voice" })]);
       await useChat.getState().sendMessage(convId, {
         attachments: [{ ...attachment, kind: "voice", duration: duration || rec.elapsed, waveform }],
         replyTo,

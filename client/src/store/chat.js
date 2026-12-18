@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
+import * as e2ee from "../lib/e2ee";
 import { emit } from "../lib/socket";
 import { useAuth } from "./auth";
+import { useTrust } from "./trust";
 
 const PAGE = 40;
 const TYPING_TTL = 6000;
@@ -32,12 +34,34 @@ function dedupeConcat(older, current) {
 
 export const toReplyPreview = (m) => ({
   _id: m._id,
-  sender: m.sender ? { _id: m.sender._id, displayName: m.sender.displayName } : null,
+  sender: m.sender ? { _id: m.sender._id, displayName: m.sender.displayName, publicKeys: m.sender.publicKeys } : null,
   text: (m.text || "").slice(0, 200),
-  attachment: m.attachments?.[0] ? { kind: m.attachments[0].kind, name: m.attachments[0].name, url: m.attachments[0].url } : null,
+  attachment: m.attachments?.[0] ?? null,
   deleted: m.deleted,
+  locked: m.locked,
   createdAt: m.createdAt,
 });
+
+/** Remember everyone's public keys (trust on first use) whenever conversations load. */
+const observe = (convs) => useTrust.getState().observe(convs.flatMap((c) => c.participants?.map((p) => p.user) || []));
+
+/** Decrypt a conversation DTO (its last message) and note its members' keys. */
+async function openConv(c) {
+  observe([c]);
+  return e2ee.openConversation(c);
+}
+
+/** Sealing can race with a key change (someone joined, left, or rotated first): refresh and retry. */
+async function withKeyRetry(convId, get, fn) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn(get().conversations[convId]);
+    } catch (err) {
+      if (!e2ee.isKeyConflict(err) || attempt >= 2) throw err;
+      await get().fetchConversation(convId);
+    }
+  }
+}
 
 /* ----------------------------------------------------------- selectors */
 
@@ -113,14 +137,16 @@ export const useChat = create((set, get) => {
     /* ---------------- conversations ---------------- */
 
     async loadConversations() {
+      await e2ee.preloadKeys().catch(() => {});
       const { conversations } = await api("/conversations");
-      const map = Object.fromEntries(conversations.map((c) => [c._id, c]));
+      const opened = await Promise.all(conversations.map(openConv));
+      const map = Object.fromEntries(opened.map((c) => [c._id, c]));
       set({ conversations: map, loaded: true });
       return map;
     },
 
     async fetchConversation(id) {
-      const { conversation } = await api(`/conversations/${id}`);
+      const conversation = await openConv((await api(`/conversations/${id}`)).conversation);
       get().upsertConversation(conversation);
       return conversation;
     },
@@ -133,6 +159,7 @@ export const useChat = create((set, get) => {
     mergeShared(dto) {
       const prev = get().conversations[dto._id];
       if (!prev) return;
+      observe([dto]);
       get().upsertConversation(dto);
       if (prev.pinnedMessages.join() !== dto.pinnedMessages.join() && get().activeId === dto._id) {
         get().fetchPins(dto._id);
@@ -178,37 +205,33 @@ export const useChat = create((set, get) => {
     },
 
     async openDirect(userId) {
-      const { conversation } = await api("/conversations/direct", { method: "POST", body: { userId } });
+      const conversation = await openConv((await api("/conversations/direct", { method: "POST", body: { userId } })).conversation);
       get().upsertConversation(conversation);
       return conversation._id;
     },
 
     async createGroup(body) {
-      const { conversation } = await api("/conversations/group", { method: "POST", body });
+      const conversation = await openConv((await api("/conversations/group", { method: "POST", body })).conversation);
       get().upsertConversation(conversation);
       return conversation._id;
     },
 
     async updateGroup(id, body) {
-      const { conversation } = await api(`/conversations/${id}`, { method: "PATCH", body });
-      get().upsertConversation(conversation);
+      get().upsertConversation(await openConv((await api(`/conversations/${id}`, { method: "PATCH", body })).conversation));
     },
 
     async updatePrefs(id, body) {
       patchConv(id, (c) => ({ ...c, ...body }));
-      const { conversation } = await api(`/conversations/${id}/prefs`, { method: "PATCH", body });
-      get().upsertConversation(conversation);
+      get().upsertConversation(await openConv((await api(`/conversations/${id}/prefs`, { method: "PATCH", body })).conversation));
     },
 
     async clearHistory(id) {
-      const { conversation } = await api(`/conversations/${id}/clear`, { method: "POST" });
-      get().upsertConversation(conversation);
+      get().upsertConversation(await openConv((await api(`/conversations/${id}/clear`, { method: "POST" })).conversation));
       set((s) => ({ messages: { ...s.messages, [id]: { items: [], hasMore: false, loading: false, loaded: true } }, pins: { ...s.pins, [id]: [] } }));
     },
 
     async addMembers(id, userIds) {
-      const { conversation } = await api(`/conversations/${id}/members`, { method: "POST", body: { userIds } });
-      get().upsertConversation(conversation);
+      get().upsertConversation(await openConv((await api(`/conversations/${id}/members`, { method: "POST", body: { userIds } })).conversation));
     },
 
     async removeMember(id, userId) {
@@ -217,8 +240,7 @@ export const useChat = create((set, get) => {
     },
 
     async setMemberRole(id, userId, role) {
-      const { conversation } = await api(`/conversations/${id}/members/${userId}`, { method: "PATCH", body: { role } });
-      get().upsertConversation(conversation);
+      get().upsertConversation(await openConv((await api(`/conversations/${id}/members/${userId}`, { method: "PATCH", body: { role } })).conversation));
     },
 
     /* ---------------- messages ---------------- */
@@ -227,7 +249,9 @@ export const useChat = create((set, get) => {
       const pending = (get().messages[id]?.items || []).filter((m) => m.pending || m.failed);
       set((s) => ({ messages: { ...s.messages, [id]: { items: pending, hasMore: false, loading: true, loaded: false } } }));
       try {
-        const { items, hasMore } = await api(`/conversations/${id}/messages${api.qs({ limit: PAGE })}`);
+        const res = await api(`/conversations/${id}/messages${api.qs({ limit: PAGE })}`);
+        const items = await e2ee.openMessages(res.items);
+        const hasMore = res.hasMore;
         set((s) => ({
           messages: { ...s.messages, [id]: { items: pending.reduce(upsertSorted, items), hasMore, loading: false, loaded: true } },
         }));
@@ -242,7 +266,8 @@ export const useChat = create((set, get) => {
       patchBucket(id, (x) => ({ ...x, loading: true }));
       try {
         const before = b.items.find((m) => !m.pending)?.createdAt;
-        const { items, hasMore } = await api(`/conversations/${id}/messages${api.qs({ limit: PAGE, before })}`);
+        const res = await api(`/conversations/${id}/messages${api.qs({ limit: PAGE, before })}`);
+        const [items, hasMore] = [await e2ee.openMessages(res.items), res.hasMore];
         patchBucket(id, (x) => ({ ...x, items: dedupeConcat(items, x.items), hasMore, loading: false }));
       } catch {
         patchBucket(id, (x) => ({ ...x, loading: false }));
@@ -255,8 +280,8 @@ export const useChat = create((set, get) => {
       const b = get().messages[convId];
       const loaded = b?.items.some((m) => m._id === message._id);
       if (!loaded && b?.items.length) {
-        const { items } = await api(
-          `/conversations/${convId}/messages${api.qs({ after: message.createdAt, before: b.items[0].createdAt })}`
+        const items = await e2ee.openMessages(
+          (await api(`/conversations/${convId}/messages${api.qs({ after: message.createdAt, before: b.items[0].createdAt })}`)).items
         );
         patchBucket(convId, (x) => ({ ...x, items: dedupeConcat(items, x.items) }));
       }
@@ -291,11 +316,15 @@ export const useChat = create((set, get) => {
         patchConv(convId, (c) => ({ ...c, lastMessage: optimistic, lastMessageAt: optimistic.createdAt }));
       }
       try {
-        const { message } = await api(`/conversations/${convId}/messages`, {
-          method: "POST",
-          body: { text, attachments, replyTo: replyTo?._id ?? null, threadRoot, clientId },
+        const { message } = await withKeyRetry(convId, get, async (conv) => {
+          const { rotated, ...sealed } = await e2ee.seal(conv, { text, attachments });
+          if (rotated) patchConv(convId, (c) => ({ ...c, ...rotated }));
+          return api(`/conversations/${convId}/messages`, {
+            method: "POST",
+            body: { ...sealed, replyTo: replyTo?._id ?? null, threadRoot, clientId },
+          });
         });
-        get().receiveMessage(message);
+        get().receiveMessage(await e2ee.openMessage(message));
       } catch (err) {
         const fail = (m) => (m.clientId === clientId && m.pending ? { ...m, pending: false, failed: true, error: err.message } : m);
         if (threadRoot) patchThread(threadRoot, (t) => ({ ...t, items: t.items.map(fail) }));
@@ -364,14 +393,19 @@ export const useChat = create((set, get) => {
       patchConv(dto.conversation, (c) => (c.lastMessage?._id === dto._id ? { ...c, lastMessage: dto } : c));
     },
 
+    /** Re-encrypts the whole message (text + the attachments' private details). */
     async editMessage(msg, text) {
-      const { message } = await api(`/messages/${msg._id}`, { method: "PATCH", body: { text } });
-      get().updateMessage(message);
+      const { message } = await withKeyRetry(msg.conversation, get, async (conv) => {
+        const { rotated, e2ee: sealed, hasLinks } = await e2ee.seal(conv, { text, attachments: msg.attachments });
+        if (rotated) patchConv(msg.conversation, (c) => ({ ...c, ...rotated }));
+        return api(`/messages/${msg._id}`, { method: "PATCH", body: { e2ee: sealed, hasLinks } });
+      });
+      get().updateMessage(await e2ee.openMessage(message));
     },
 
     async deleteMessage(msg) {
       const { message } = await api(`/messages/${msg._id}`, { method: "DELETE" });
-      get().updateMessage(message);
+      get().updateMessage(await e2ee.openMessage(message));
     },
 
     async toggleReaction(msg, emoji) {
@@ -384,7 +418,7 @@ export const useChat = create((set, get) => {
       get().updateMessage(optimistic);
       try {
         const { message } = await api(`/messages/${msg._id}/reactions`, { method: "POST", body: { emoji } });
-        get().updateMessage(message);
+        get().updateMessage(await e2ee.openMessage(message));
       } catch (err) {
         get().updateMessage(msg);
         throw err;
@@ -398,8 +432,31 @@ export const useChat = create((set, get) => {
     },
 
     async fetchPins(convId) {
-      const { items } = await api(`/conversations/${convId}/pins`);
+      const items = await e2ee.openMessages((await api(`/conversations/${convId}/pins`)).items);
       set((s) => ({ pins: { ...s.pins, [convId]: items } }));
+    },
+
+    /**
+     * Search inside a conversation. Messages are encrypted, so the server can't search:
+     * we page through history, decrypt, and match here (up to `limit` messages back).
+     */
+    async searchMessages(convId, query, { signal, limit = 2000, onProgress } = {}) {
+      const q = query.toLocaleLowerCase();
+      const hits = [];
+      let before;
+      let scanned = 0;
+      while (scanned < limit) {
+        const res = await api(`/conversations/${convId}/messages${api.qs({ limit: 100, before })}`, { signal });
+        const items = await e2ee.openMessages(res.items);
+        scanned += items.length;
+        for (const m of items.reverse()) {
+          if (m.kind === "user" && !m.deleted && m.text?.toLocaleLowerCase().includes(q)) hits.push(m);
+        }
+        onProgress?.({ scanned, hits: hits.length });
+        if (!res.hasMore || !res.items.length) break;
+        before = res.items[0].createdAt;
+      }
+      return { items: hits.slice(0, 50), scanned, complete: scanned < limit };
     },
 
     /* ---------------- threads ---------------- */
@@ -407,7 +464,8 @@ export const useChat = create((set, get) => {
     async loadThread(convId, rootId) {
       set((s) => ({ threads: { ...s.threads, [rootId]: { root: s.threads[rootId]?.root ?? null, items: s.threads[rootId]?.items ?? [], loading: true, loaded: false } } }));
       try {
-        const { root, items } = await api(`/conversations/${convId}/messages${api.qs({ thread: rootId })}`);
+        const res = await api(`/conversations/${convId}/messages${api.qs({ thread: rootId })}`);
+        const [root, items] = await Promise.all([e2ee.openMessage(res.root), e2ee.openMessages(res.items)]);
         set((s) => ({ threads: { ...s.threads, [rootId]: { root, items, loading: false, loaded: true } } }));
       } catch (err) {
         patchThread(rootId, (t) => ({ ...t, loading: false, error: err.message }));

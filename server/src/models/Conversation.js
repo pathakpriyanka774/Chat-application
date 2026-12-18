@@ -38,6 +38,10 @@ const conversationSchema = new mongoose.Schema(
     lastMessage: { type: ObjectId, ref: "Message" },
     lastMessageAt: { type: Date, default: Date.now },
     pinnedMessages: [{ type: ObjectId, ref: "Message" }],
+    // Current end-to-end key epoch and the members it was wrapped for. When membership
+    // no longer matches, the next sender creates a new epoch (see keys.controller.js).
+    keyEpoch: { type: Number, default: 0 },
+    keyEpochMembers: [{ type: ObjectId, ref: "User" }],
   },
   { timestamps: true }
 );

@@ -8,6 +8,7 @@ import { useUI } from "./store/ui";
 
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const ChatApp = lazy(() => import("./pages/ChatApp"));
+const UnlockPage = lazy(() => import("./pages/UnlockPage"));
 
 function useThemeSync() {
   const theme = useUI((s) => s.theme);
@@ -52,6 +53,14 @@ export default function App() {
   }, [status]);
 
   if (status === "loading") return <Splash />;
+  if (status === "locked") {
+    return (
+      <Suspense fallback={<Splash />}>
+        <UnlockPage />
+        <Toasts />
+      </Suspense>
+    );
+  }
   const authed = status === "authed";
   const app = authed ? <ChatApp /> : <Navigate to="/login" replace />;
 

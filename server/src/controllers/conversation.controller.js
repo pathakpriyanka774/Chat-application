@@ -3,7 +3,7 @@ import { z } from "zod";
 import { UPLOAD_URL_RE } from "../middleware/upload.js";
 import { Conversation, directKeyFor } from "../models/Conversation.js";
 import { Message } from "../models/Message.js";
-import { User } from "../models/User.js";
+import { PUBLIC_USER_FIELDS, User } from "../models/User.js";
 import {
   broadcastConversation,
   createSystemMessage,
@@ -131,7 +131,9 @@ export async function addMembers(req, res) {
   const users = await User.find({ _id: { $in: ids } }, { displayName: 1, username: 1 }).lean();
   if (users.length !== ids.length) throw badRequest("Some users could not be found");
 
-  conv.participants.push(...ids.map((user) => ({ user, lastReadAt: new Date() })));
+  // New members start from now: earlier messages were encrypted before they joined.
+  const now = new Date();
+  conv.participants.push(...ids.map((user) => ({ user, joinedAt: now, lastReadAt: now, clearedAt: now })));
   await conv.save();
   await notifyNewConversation(conv, ids);
   await broadcastConversation(conv._id);
@@ -230,8 +232,8 @@ export async function mediaSummary(req, res) {
       { $group: { _id: "$attachments.kind", count: { $sum: 1 } } },
     ]),
     Message.aggregate([
-      { $match: { ...base, "links.0": { $exists: true } } },
-      { $group: { _id: null, count: { $sum: { $size: "$links" } } } },
+      { $match: { ...base, $or: [{ hasLinks: true }, { "links.0": { $exists: true } }] } },
+      { $count: "count" },
     ]),
   ]);
   const counts = { image: 0, video: 0, audio: 0, voice: 0, file: 0, link: links[0]?.count || 0 };
@@ -244,7 +246,7 @@ export async function media(req, res) {
   const { kind, before, limit } = req.validQuery;
   const filter = visibleFilter(conv, me);
   if (before) filter.createdAt.$lt = new Date(before);
-  if (kind === "link") filter["links.0"] = { $exists: true };
+  if (kind === "link") filter.$or = [{ hasLinks: true }, { "links.0": { $exists: true } }];
   else if (kind === "image") filter["attachments.kind"] = { $in: ["image", "video"] };
   else if (kind === "audio") filter["attachments.kind"] = { $in: ["audio", "voice"] };
   else filter["attachments.kind"] = "file";
@@ -252,7 +254,7 @@ export async function media(req, res) {
   const items = await Message.find(filter)
     .sort({ createdAt: -1 })
     .limit(limit + 1)
-    .populate({ path: "sender", select: "username displayName avatar avatarImage" })
+    .populate({ path: "sender", select: PUBLIC_USER_FIELDS })
     .lean();
   const hasMore = items.length > limit;
   res.json({ items: items.slice(0, limit).map((m) => toMessageDTO(m)), hasMore });

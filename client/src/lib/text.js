@@ -1,5 +1,11 @@
 const URL_RE = /(\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/gi;
 
+/** Unique links in a message (at most 10), same rules as linkify. */
+export function extractLinks(text) {
+  if (!text) return [];
+  return [...new Set(text.match(URL_RE) || [])].slice(0, 10);
+}
+
 /** Split text into strings and link descriptors (rendered by React, so no HTML injection). */
 export function linkify(text) {
   return text.split(URL_RE).map((part, i) => (i % 2 ? { href: part } : part));

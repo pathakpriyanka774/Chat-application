@@ -1,4 +1,4 @@
-import { Ban, Copy, Ellipsis, MessageSquareReply, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, Smile, Trash2, X } from "lucide-react";
+import { Ban, Copy, Ellipsis, Lock, MessageSquareReply, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, ShieldAlert, Smile, Trash2, X } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { formatRelative, formatTime } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
@@ -11,6 +11,7 @@ import { Confirm } from "../common/Confirm";
 import { EmojiPicker } from "../common/EmojiPicker";
 import { Menu, Popover } from "../common/Popover";
 import { Receipt } from "../common/Receipt";
+import { SecureImage } from "../common/SecureImage";
 import { Attachments } from "./Attachments";
 import { QUICK_REACTIONS, Reactions } from "./Reactions";
 
@@ -35,7 +36,7 @@ function ReplyQuote({ reply, me, onJump }) {
   const body = reply.deleted ? "Message deleted" : messagePreview({ ...reply, sender: { _id: "x" }, kind: "user" }, me);
   return (
     <button className="reply-quote" onClick={onJump} disabled={reply.missing || reply.deleted}>
-      {reply.attachment?.kind === "image" && <img src={reply.attachment.url} alt="" loading="lazy" />}
+      {reply.attachment?.kind === "image" && <SecureImage a={reply.attachment} alt="" />}
       <span>
         <strong>{who}</strong>
         <span>{reply.missing ? "Original message unavailable" : body}</span>
@@ -101,7 +102,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const emojiOnly = !m.deleted && !m.attachments.length && !m.replyTo && isEmojiOnly(m.text);
   const mediaOnly = !m.text && m.attachments.length > 0 && m.attachments.every((a) => a.kind === "image");
-  const interactive = !m.deleted && !m.pending && !m.failed;
+  const interactive = !m.deleted && !m.locked && !m.pending && !m.failed;
   const react = (emoji) => {
     setReactAnchor(null);
     chat()
@@ -132,6 +133,9 @@ export const MessageBubble = memo(function MessageBubble({
 
   const meta = (
     <span className="msg-meta">
+      {m.verified === false && !m.locked && (
+        <ShieldAlert size={12} className="sig-warn" aria-label="Sender signature didn't verify" title="This message's signature didn't verify. It may not be from who it says." />
+      )}
       {m.editedAt && !m.deleted && <span className="edited">edited</span>}
       {pinned && <Pin size={11} aria-label="Pinned" />}
       <time dateTime={m.createdAt}>{formatTime(m.createdAt)}</time>
@@ -150,12 +154,17 @@ export const MessageBubble = memo(function MessageBubble({
           {isGroup && !mine && <div className="msg-avatar">{last && <UserAvatar user={m.sender} size={32} />}</div>}
           <div
             ref={bubbleRef}
-            className={`bubble ${emojiOnly ? "emoji-only" : ""} ${mediaOnly ? "media-only" : ""} ${m.deleted ? "deleted" : ""}`}
+            className={`bubble ${emojiOnly ? "emoji-only" : ""} ${mediaOnly ? "media-only" : ""} ${m.deleted || m.locked ? "deleted" : ""}`}
             tabIndex={0}
           >
             {m.deleted ? (
               <p className="msg-text">
                 <Ban size={14} /> This message was deleted {meta}
+              </p>
+            ) : m.locked ? (
+              <p className="msg-text">
+                <Lock size={14} />
+                {m.locked === "no-key" ? " This message was encrypted before this device could read it" : " This message couldn't be decrypted"} {meta}
               </p>
             ) : (
               <>

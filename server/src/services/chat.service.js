@@ -5,7 +5,7 @@ import { PUBLIC_USER_FIELDS } from "../models/User.js";
 import { UPLOAD_URL_RE } from "../middleware/upload.js";
 import { filesExist } from "./storage.js";
 import { emitToConversation, onlineAmong } from "../socket/index.js";
-import { badRequest, extractLinks, isObjectId, notFound } from "../utils/http.js";
+import { badRequest, conflict, extractLinks, isObjectId, notFound } from "../utils/http.js";
 import { MESSAGE_POPULATE, toConversationDTO, toMessageDTO, toSharedConversationDTO } from "./serialize.js";
 
 const oid = (v) => new mongoose.Types.ObjectId(String(v));
@@ -14,7 +14,7 @@ const maxDate = (a, b) => (new Date(a) > new Date(b) ? new Date(a) : new Date(b)
 
 export const CONVERSATION_POPULATE = [
   { path: "participants.user", select: PUBLIC_USER_FIELDS },
-  { path: "lastMessage", populate: { path: "sender", select: "username displayName" } },
+  { path: "lastMessage", populate: { path: "sender", select: PUBLIC_USER_FIELDS } },
 ];
 
 /**
@@ -84,16 +84,31 @@ async function assertAttachmentsExist(attachments) {
  * Create a message, update conversation / thread state, mark it delivered for
  * recipients that are online right now, and broadcast everything.
  */
+/**
+ * Encrypted messages must use the conversation's current key epoch, and the sender must be
+ * one of the members it was created for. Otherwise the client refreshes its keys (rotating
+ * if membership changed) and retries.
+ */
+export function assertCurrentEpoch(conv, userId, e2ee) {
+  const covered = (conv.keyEpochMembers || []).some((u) => String(u) === String(userId));
+  if (!conv.keyEpoch || e2ee.epoch !== conv.keyEpoch || !covered) {
+    throw conflict("The conversation key changed. Retrying with the new key.", { code: "E2EE_STALE_KEY", keyEpoch: conv.keyEpoch || 0 });
+  }
+}
+
 export async function createMessage({
   conv,
   senderId,
   text = "",
+  e2ee = null,
+  hasLinks = false,
   attachments = [],
   replyTo = null,
   threadRoot = null,
   kind = "user",
   clientId,
 }) {
+  if (e2ee) assertCurrentEpoch(conv, senderId, e2ee);
   await assertAttachmentsExist(attachments);
 
   if (replyTo && !(await Message.exists({ _id: replyTo, conversation: conv._id }))) {
@@ -110,9 +125,11 @@ export async function createMessage({
     conversation: conv._id,
     sender: senderId,
     kind,
-    text,
+    text: e2ee ? "" : text,
+    e2ee: e2ee || undefined,
+    hasLinks: Boolean(e2ee && hasLinks),
     attachments,
-    links: extractLinks(text),
+    links: e2ee ? [] : extractLinks(text),
     replyTo,
     threadRoot,
   });

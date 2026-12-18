@@ -33,6 +33,8 @@ export const ALLOWED_MIME = {
   "application/vnd.ms-powerpoint": "ppt",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
   "application/x-figma": "fig",
+  // End-to-end encrypted files: the real type is inside the encrypted message.
+  "application/octet-stream": "bin",
 };
 
 const baseMime = (m) => String(m || "").split(";")[0].trim().toLowerCase();

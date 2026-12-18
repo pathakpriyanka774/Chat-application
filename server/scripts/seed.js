@@ -13,7 +13,9 @@ import mongoose from "mongoose";
 import { connectDB, disconnectDB } from "../src/config/db.js";
 import { env } from "../src/config/env.js";
 import { Conversation, directKeyFor } from "../src/models/Conversation.js";
+import { ConversationKey } from "../src/models/ConversationKey.js";
 import { Message } from "../src/models/Message.js";
+import * as e2ee from "../src/shared/e2ee-core.js";
 import { randomFileName, removeAllFiles, saveBuffer } from "../src/services/storage.js";
 import { User } from "../src/models/User.js";
 import { extractLinks } from "../src/utils/http.js";
@@ -25,13 +27,22 @@ if (reset && ifEmpty) throw new Error("--reset and --if-empty can't be combined"
 
 /* ------------------------------------------------------------------ assets */
 
-// Files are generated up front and written to storage once the database is connected.
+// Files are generated up front, then encrypted (each with its own key, exactly like the
+// browser does) and written to storage once the database is connected. The key and IV
+// end up inside the encrypted message that carries the attachment.
 const pendingFiles = [];
-const store = (buf, ext, contentType) => {
+const store = (buf, ext) => {
   const filename = randomFileName(ext);
-  pendingFiles.push({ buf, filename, contentType });
-  return { url: `/uploads/${filename}`, size: buf.length };
+  const key = e2ee.b64(e2ee.randomBytes(32));
+  const iv = e2ee.b64(e2ee.randomBytes(12));
+  pendingFiles.push({ buf, filename, key, iv });
+  return { url: `/uploads/${filename}`, size: buf.length + 16, key, iv };
 };
+
+async function encryptWith(buf, keyB64, ivB64) {
+  const key = await crypto.subtle.importKey("raw", e2ee.unb64(keyB64), "AES-GCM", false, ["encrypt"]);
+  return Buffer.from(await crypto.subtle.encrypt({ name: "AES-GCM", iv: e2ee.unb64(ivB64) }, key, buf));
+}
 
 function png(w, h, paint) {
   const raw = Buffer.alloc((w * 3 + 1) * h);
@@ -174,7 +185,7 @@ function pdf(title, lines) {
   return Buffer.from(out, "latin1");
 }
 
-const image = (buf, w, h, name) => ({ kind: "image", mime: "image/png", name, width: w, height: h, ...store(buf, "png", "image/png") });
+const image = (buf, w, h, name) => ({ kind: "image", mime: "image/png", name, width: w, height: h, ...store(buf, "png") });
 const W = 640;
 const H = 420;
 const IMG = {
@@ -187,9 +198,9 @@ const IMG = {
 };
 const voice = (seconds, seed) => {
   const v = voiceNote(seconds, seed);
-  return { kind: "voice", mime: "audio/wav", name: "voice-message.wav", duration: v.duration, waveform: v.waveform, ...store(v.buf, "wav", "audio/wav") };
+  return { kind: "voice", mime: "audio/wav", name: "voice-message.wav", duration: v.duration, waveform: v.waveform, ...store(v.buf, "wav") };
 };
-const file = (buf, ext, mime, name) => ({ kind: "file", mime, name, ...store(buf, ext, mime) });
+const file = (buf, ext, mime, name) => ({ kind: "file", mime, name, ...store(buf, ext) });
 
 const FILES = {
   spec: file(
@@ -211,7 +222,7 @@ const FILES = {
 
 await connectDB();
 if (reset) {
-  await Promise.all([User.deleteMany({}), Conversation.deleteMany({}), Message.deleteMany({}), removeAllFiles()]);
+  await Promise.all([User.deleteMany({}), Conversation.deleteMany({}), Message.deleteMany({}), ConversationKey.deleteMany({}), removeAllFiles()]);
   console.log("[seed] cleared users, conversations, chat_messages");
 } else if (await User.estimatedDocumentCount()) {
   if (ifEmpty) {
@@ -224,7 +235,10 @@ if (reset) {
   process.exit(1);
 }
 
-const password = await bcrypt.hash("password123", 10);
+// Every demo account gets real end-to-end keys derived from "password123", the same way
+// the browser creates them at registration, so the demo logs in and decrypts normally.
+const PASSWORD = "password123";
+const ID = {}; // username -> { publicKeys, keys }
 const people = [
   ["demo", "Aanya Sharma", "Product designer · coffee first ☕"],
   ["maya", "Maya Chen", "Design systems lead"],
@@ -240,14 +254,47 @@ const people = [
 const now = Date.now();
 const U = {};
 for (const [username, displayName, bio] of people) {
+  const kdf = e2ee.newKdfParams();
+  const { authSecret, vaultKey } = await e2ee.deriveAccountKeys(PASSWORD, kdf);
+  const identity = await e2ee.generateIdentity();
+  ID[username] = { publicKeys: identity.publicKeys, keys: await e2ee.importIdentity(identity.secret) };
   U[username] = await User.create({
     username,
     displayName,
     bio,
     email: `${username}@chitchat.dev`,
-    password,
+    password: await bcrypt.hash(authSecret, 10),
+    kdf,
+    publicKeys: identity.publicKeys,
+    keyVault: await e2ee.sealVault(vaultKey, identity.secret),
     lastSeen: new Date(now - Math.random() * 6 * 3600_000),
   });
+}
+const nameOf = (userId) => Object.keys(U).find((k) => String(U[k]._id) === String(userId));
+
+// One key per conversation (epoch 1), wrapped for every member by the creator.
+const CONV_KEYS = new Map(); // convId -> CryptoKey
+const keyDocs = [];
+async function keyConversation(conv) {
+  const raw = e2ee.newConversationKey();
+  const creator = nameOf(conv.createdBy);
+  for (const p of conv.participants) {
+    const member = nameOf(p.user);
+    const entry = await e2ee.wrapConversationKey({
+      raw,
+      convId: String(conv._id),
+      epoch: 1,
+      recipientId: String(p.user),
+      recipientDhPub: ID[member].publicKeys.dh,
+      signKey: ID[creator].keys.sign,
+    });
+    keyDocs.push({ ...entry, conversation: conv._id, epoch: 1, createdBy: conv.createdBy });
+  }
+  CONV_KEYS.set(String(conv._id), await e2ee.importConversationKey(raw));
+  conv.keyEpoch = 1;
+  conv.keyEpochMembers = conv.participants.map((p) => p.user);
+  await conv.save();
+  return conv;
 }
 
 const docs = [];
@@ -264,21 +311,21 @@ function say(conv, who, text, minAgo, extra = {}) {
 const sys = (conv, who, text, minAgo) => say(conv, who, text, minAgo, { kind: "system" });
 
 async function direct(a, b) {
-  return Conversation.create({
+  return keyConversation(await Conversation.create({
     type: "direct",
     directKey: directKeyFor(U[a]._id, U[b]._id),
     createdBy: U[a]._id,
     participants: [{ user: U[a]._id }, { user: U[b]._id }],
-  });
+  }));
 }
 async function group(name, description, admins, members) {
-  return Conversation.create({
+  return keyConversation(await Conversation.create({
     type: "group",
     name,
     description,
     createdBy: U[admins[0]]._id,
     participants: [...admins.map((u) => ({ user: U[u]._id, role: "admin" })), ...members.map((u) => ({ user: U[u]._id }))],
-  });
+  }));
 }
 
 // --- Design crew (group, pinned, busy)
@@ -371,7 +418,33 @@ sys(research, "sofia", 'created the group "Research sync"', 60 * 24 * 14);
 say(research, "sofia", "Round 3 plan: 8 sessions, focus on first-message time", 60 * 24 * 5);
 say(research, "lena", "I'll prep the scripts 📝", 60 * 24 * 5 - 20);
 
+// Encrypt every user message for its conversation and sign it as its sender. The text,
+// file names, sizes in pixels, waveforms and file keys all go inside the ciphertext;
+// the server keeps only what it needs to route and list things.
+for (const d of docs) {
+  if (d.kind !== "user") continue;
+  const attachments = d.attachments || [];
+  const payload = {
+    t: d.text,
+    a: attachments.map(({ key, iv, name, mime, width, height, duration, waveform }) => ({ key, iv, name, mime, width, height, duration, waveform })),
+  };
+  const who = nameOf(d.sender);
+  d.e2ee = await e2ee.encryptMessage({
+    key: CONV_KEYS.get(String(d.conversation)),
+    convId: String(d.conversation),
+    senderId: String(d.sender),
+    epoch: 1,
+    payload,
+    signKey: ID[who].keys.sign,
+  });
+  d.hasLinks = d.links.length > 0;
+  d.text = "";
+  d.links = [];
+  d.attachments = attachments.map(({ kind, url, size }) => ({ kind, url, size, mime: "application/octet-stream" }));
+}
+
 await Message.insertMany(docs, { timestamps: false });
+await ConversationKey.insertMany(keyDocs);
 
 /* ------------------------------------------- derived state (threads, reads) */
 
@@ -416,7 +489,9 @@ await finalize(ethan);
 await finalize(hikers, { mutedFor: ["demo"] });
 await finalize(research);
 
-for (const f of pendingFiles) await saveBuffer(f.buf, { filename: f.filename, contentType: f.contentType });
+for (const f of pendingFiles) {
+  await saveBuffer(await encryptWith(f.buf, f.key, f.iv), { filename: f.filename, contentType: "application/octet-stream" });
+}
 
-console.log(`[seed] ${people.length} users, ${docs.length} messages, ${pendingFiles.length} files. Log in as demo / password123`);
+console.log(`[seed] ${people.length} users, ${docs.length} messages, ${pendingFiles.length} files, all end-to-end encrypted. Log in as demo / password123`);
 await disconnectDB();

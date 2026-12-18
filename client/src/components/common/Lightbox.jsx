@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { downloadAttachment } from "../../lib/e2ee";
 import { useUI } from "../../store/ui";
+import { SecureImage } from "./SecureImage";
 
 export function Lightbox() {
   const box = useUI((s) => s.lightbox);
@@ -36,14 +38,14 @@ export function Lightbox() {
     >
       <div className="lightbox-bar">
         <span>{item.name}</span>
-        <a className="icon-btn" href={item.url} download={item.name} aria-label="Download">
+        <button className="icon-btn" onClick={() => downloadAttachment(item).catch(() => {})} aria-label="Download">
           <Download size={19} />
-        </a>
+        </button>
         <button className="icon-btn" onClick={close} aria-label="Close">
           <X size={20} />
         </button>
       </div>
-      <img src={item.url} alt={item.name || ""} />
+      <SecureImage key={item.url} a={item} alt={item.name || ""} />
       {items.length > 1 && (
         <>
           <button className="icon-btn lightbox-nav prev" onClick={() => go(-1)} aria-label="Previous image">

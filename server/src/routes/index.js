@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import * as auth from "../controllers/auth.controller.js";
+import * as keys from "../controllers/keys.controller.js";
 import * as conversations from "../controllers/conversation.controller.js";
 import * as messages from "../controllers/message.controller.js";
 import { uploadFile } from "../controllers/upload.controller.js";
@@ -22,6 +23,7 @@ router.get("/health", (_req, res) => res.json({ ok: true }));
 
 // Auth
 router.post("/auth/register", authLimiter, validate(auth.registerSchema), auth.register);
+router.post("/auth/prelogin", authLimiter, validate(auth.preloginSchema), auth.prelogin);
 router.post("/auth/login", authLimiter, validate(auth.loginSchema), auth.login);
 router.post("/auth/logout", auth.logout);
 router.get("/auth/session", auth.session);
@@ -52,8 +54,11 @@ router.get("/conversations/:id/media/summary", conversations.mediaSummary);
 router.get("/conversations/:id/media", validate(conversations.mediaSchema, "query"), conversations.media);
 router.get("/conversations/:id/pins", conversations.pins);
 
+router.get("/keys", keys.mine);
+router.get("/conversations/:id/keys", validate(keys.keysQuerySchema, "query"), keys.forConversation);
+router.post("/conversations/:id/keys", writeLimiter, validate(keys.rotateSchema), keys.rotate);
+
 router.get("/conversations/:id/messages", validate(messages.listSchema, "query"), messages.list);
-router.get("/conversations/:id/messages/search", validate(messages.searchSchema, "query"), messages.search);
 router.post("/conversations/:id/messages", writeLimiter, validate(messages.sendSchema), messages.send);
 router.patch("/messages/:id", validate(messages.editSchema), messages.edit);
 router.delete("/messages/:id", messages.remove);

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { playPing } from "../lib/media";
 import { messagePreview } from "../lib/preview";
+import { openConversation, openMessage } from "../lib/e2ee";
 import { connectSocket } from "../lib/socket";
 import { useAuth } from "../store/auth";
 import { conversationTitle, useChat } from "../store/chat";
@@ -20,6 +21,11 @@ export function useRealtime() {
     let retry;
     const chat = useChat.getState;
     let connectedBefore = false;
+    // Decryption is async; a queue keeps messages in the order they arrived.
+    let queue = Promise.resolve();
+    const inOrder = (fn) => {
+      queue = queue.then(fn).catch((err) => console.error("[realtime]", err));
+    };
 
     function notify(m) {
       const conv = chat().conversations[m.conversation];
@@ -52,9 +58,13 @@ export function useRealtime() {
       connect_error: (err) => {
         if (err.message === "unauthorized") useAuth.getState().expire();
       },
-      "message:new": (m) => chat().receiveMessage(m) && notify(m),
-      "message:updated": (m) => chat().updateMessage(m),
-      "conversation:new": (c) => chat().upsertConversation(c),
+      "message:new": (raw) =>
+        inOrder(async () => {
+          const m = await openMessage(raw);
+          if (chat().receiveMessage(m)) notify(m);
+        }),
+      "message:updated": (raw) => inOrder(async () => chat().updateMessage(await openMessage(raw))),
+      "conversation:new": (raw) => inOrder(async () => chat().upsertConversation(await openConversation(raw))),
       "conversation:updated": (c) => chat().mergeShared(c),
       "conversation:removed": ({ conversationId }) => {
         const conv = chat().conversations[conversationId];

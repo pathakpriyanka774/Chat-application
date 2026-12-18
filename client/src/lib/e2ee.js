@@ -1,0 +1,321 @@
+/**
+ * End-to-end encryption for the app: account keys, conversation keys, and turning
+ * server DTOs (ciphertext) into plaintext DTOs the UI can render. The primitives live in
+ * e2ee-core.js; this module holds the session state and talks to the API.
+ */
+import { api, ApiError, uploadFile } from "./api";
+import * as core from "./e2ee-core";
+import { deleteIdentity, loadIdentity, saveIdentity } from "./keystore";
+import { extractLinks } from "./text";
+
+let me = null; // { id, publicKeys, keys: { dh, sign } }
+const convKeys = new Map(); // "convId:epoch" -> Promise<CryptoKey | null>
+const opened = new Map(); // "messageId|iv" -> Promise<{ payload, verified } | { locked }>
+const fileUrls = new Map(); // upload url -> Promise<object URL>
+
+export const isUnlocked = () => Boolean(me);
+export const myIdentity = () => me;
+
+export async function ensureSupported() {
+  if (!(await core.isSupported())) {
+    throw new ApiError(0, "This browser can't do end-to-end encryption. Please update it (Chrome 137+, Firefox 130+, Safari 17+).");
+  }
+}
+
+/* ----------------------------------------------------------- account */
+
+/** New account (or a pre-encryption account being upgraded): keys + sealed vault. */
+export async function createAccountMaterial(password) {
+  await ensureSupported();
+  const kdf = core.newKdfParams();
+  const { authSecret, vaultKey } = await core.deriveAccountKeys(password, kdf);
+  const identity = await core.generateIdentity();
+  return {
+    authSecret,
+    kdf,
+    publicKeys: identity.publicKeys,
+    keyVault: await core.sealVault(vaultKey, identity.secret),
+    secret: identity.secret,
+  };
+}
+
+export async function deriveLogin(password, kdf) {
+  await ensureSupported();
+  return core.deriveAccountKeys(password, kdf);
+}
+
+async function activate(user, secret) {
+  const keys = await core.importIdentity(secret);
+  me = { id: user._id, publicKeys: user.publicKeys, keys };
+  await saveIdentity(user._id, { publicKeys: user.publicKeys, keys }).catch(() => {});
+}
+
+export const activateFromSecret = activate;
+
+/** Open the vault with a key derived from the password. Throws on a wrong password. */
+export async function unlockVault(user, vaultKey) {
+  let secret;
+  try {
+    secret = await core.openVault(vaultKey, user.keyVault);
+  } catch {
+    throw new ApiError(400, "That password doesn't unlock your messages.");
+  }
+  await activate(user, secret);
+}
+
+/** After a reload: use the keys this browser kept, if they belong to this account. */
+export async function restore(user) {
+  const rec = await loadIdentity(user._id);
+  if (!rec?.keys || rec.publicKeys?.sign !== user.publicKeys?.sign) return false;
+  me = { id: user._id, publicKeys: user.publicKeys, keys: rec.keys };
+  return true;
+}
+
+/** Sign-out: drop every key and decrypted file from this browser. */
+export async function forget(userId) {
+  me = null;
+  convKeys.clear();
+  opened.clear();
+  for (const p of fileUrls.values()) p.then((u) => URL.revokeObjectURL(u)).catch(() => {});
+  fileUrls.clear();
+  resolvedUrls.clear();
+  if (userId) await deleteIdentity(userId);
+}
+
+/** New password: same private keys, re-sealed. Returns the body for POST /auth/password. */
+export async function rekey(user, currentPassword, newPassword) {
+  const current = await core.deriveAccountKeys(currentPassword, user.kdf);
+  let secret;
+  try {
+    secret = await core.openVault(current.vaultKey, user.keyVault);
+  } catch {
+    throw new ApiError(400, "Current password is incorrect");
+  }
+  const kdf = core.newKdfParams();
+  const next = await core.deriveAccountKeys(newPassword, kdf);
+  return {
+    currentPassword: current.authSecret,
+    newPassword: next.authSecret,
+    kdf,
+    keyVault: await core.sealVault(next.vaultKey, secret),
+  };
+}
+
+/* ------------------------------------------------- conversation keys */
+
+async function unwrap(entry, creators) {
+  return core.unwrapConversationKey({
+    entry,
+    convId: entry.conversation,
+    epoch: entry.epoch,
+    myId: me.id,
+    myDhKey: me.keys.dh,
+    myDhPub: me.publicKeys.dh,
+    creatorSignPub: creators[entry.createdBy],
+  });
+}
+
+/** Fetch every key wrapped for me in one request (app start). */
+export async function preloadKeys() {
+  if (!me) return;
+  const { keys, creators } = await api("/keys");
+  for (const e of keys) {
+    const k = `${e.conversation}:${e.epoch}`;
+    if (!convKeys.has(k)) convKeys.set(k, unwrap(e, creators).catch(() => null));
+  }
+}
+
+async function fetchKey(convId, epoch) {
+  const { keys, creators } = await api(`/conversations/${convId}/keys${api.qs({ epoch })}`);
+  const entry = keys.find((e) => e.epoch === epoch);
+  return entry ? unwrap(entry, creators) : null;
+}
+
+/** My key for one epoch, or null if it wasn't shared with me (e.g. sent before I joined). */
+export function keyFor(convId, epoch) {
+  const k = `${convId}:${epoch}`;
+  let p = convKeys.get(k);
+  if (!p) {
+    p = fetchKey(convId, epoch).catch(() => null);
+    convKeys.set(k, p);
+    // A missing key may still arrive (another member is mid-rotation): don't cache the miss.
+    p.then((v) => v || convKeys.delete(k));
+  }
+  return p;
+}
+
+const keyedMembers = (conv) => conv.participants.map((p) => p.user).filter((u) => u.publicKeys?.dh);
+
+/**
+ * The key to send with. If the current epoch doesn't cover exactly the current members
+ * (someone joined or left), start a new one: a fresh key wrapped for each member.
+ */
+async function sendKey(conv) {
+  const members = keyedMembers(conv);
+  const covered = new Set(conv.keyEpochMembers || []);
+  const current = conv.keyEpoch > 0 && members.length === covered.size && members.every((u) => covered.has(u._id));
+  if (current) {
+    const key = await keyFor(conv._id, conv.keyEpoch);
+    if (key) return { epoch: conv.keyEpoch, key, rotated: null };
+  }
+  const epoch = (conv.keyEpoch || 0) + 1;
+  const raw = core.newConversationKey();
+  const entries = await Promise.all(
+    members.map((u) =>
+      core.wrapConversationKey({ raw, convId: conv._id, epoch, recipientId: u._id, recipientDhPub: u.publicKeys.dh, signKey: me.keys.sign })
+    )
+  );
+  await api(`/conversations/${conv._id}/keys`, { method: "POST", body: { epoch, entries } });
+  const key = await core.importConversationKey(raw);
+  convKeys.set(`${conv._id}:${epoch}`, Promise.resolve(key));
+  return { epoch, key, rotated: { keyEpoch: epoch, keyEpochMembers: members.map((u) => u._id) } };
+}
+
+export const isKeyConflict = (err) => err?.status === 409 && /^E2EE_/.test(err.details?.code || "");
+
+/* ----------------------------------------------------------- messages */
+
+/**
+ * Encrypt a message for a conversation. `attachments` are uploaded encrypted files with
+ * their private metadata (key, iv, name, mime, size in pixels, waveform…).
+ */
+export async function seal(conv, { text = "", attachments = [] }) {
+  if (!me) throw new ApiError(0, "Unlock your messages first");
+  const { epoch, key, rotated } = await sendKey(conv);
+  const payload = {
+    t: text,
+    a: attachments.map(({ key: k, iv, name, mime, width, height, duration, waveform }) => ({ key: k, iv, name, mime, width, height, duration, waveform })),
+  };
+  const e2ee = await core.encryptMessage({ key, convId: conv._id, senderId: me.id, epoch, payload, signKey: me.keys.sign });
+  return {
+    e2ee,
+    hasLinks: extractLinks(text).length > 0,
+    attachments: attachments.map((a) => ({ kind: a.kind, url: a.url, size: a.size })),
+    rotated,
+  };
+}
+
+function decrypt(id, convId, sender, e2ee) {
+  const k = `${id}|${e2ee.iv}`;
+  let p = opened.get(k);
+  if (!p) {
+    p = (async () => {
+      const key = me && (await keyFor(convId, e2ee.epoch));
+      if (!key) return { locked: "no-key" };
+      try {
+        return await core.decryptMessage({ key, convId, senderId: sender?._id, e2ee, senderSignPub: sender?.publicKeys?.sign });
+      } catch {
+        return { locked: "error" };
+      }
+    })();
+    opened.set(k, p);
+    p.then((r) => r.locked === "no-key" && opened.delete(k));
+  }
+  return p;
+}
+
+/** Public part (where the file is) + decrypted part (what it is); the decrypted details win. */
+const mergeAttachments = (pub = [], priv = []) =>
+  pub.map((a, i) => ({ ...a, ...priv[i], kind: a.kind, url: a.url, size: a.size, mime: priv[i]?.mime || a.mime }));
+
+async function openReply(r, convId) {
+  if (!r?.e2ee) return r;
+  const res = await decrypt(r._id, convId, r.sender, r.e2ee);
+  if (res.locked) return { ...r, text: "", attachment: null, locked: res.locked };
+  const first = r.attachment ? { ...res.payload.a?.[0], ...r.attachment, mime: res.payload.a?.[0]?.mime } : null;
+  return { ...r, text: (res.payload.t || "").slice(0, 200), attachment: first };
+}
+
+/** Server DTO → DTO with plaintext fields. Plain (system/legacy) messages pass through. */
+export async function openMessage(m) {
+  if (!m) return m;
+  const replyTo = m.replyTo ? await openReply(m.replyTo, m.conversation) : m.replyTo;
+  if (!m.e2ee || m.deleted) {
+    return { ...m, replyTo, unencrypted: m.kind === "user" && !m.deleted && !m.e2ee };
+  }
+  const res = await decrypt(m._id, m.conversation, m.sender, m.e2ee);
+  if (res.locked) return { ...m, replyTo, text: "", attachments: [], links: [], locked: res.locked };
+  const text = res.payload.t || "";
+  return {
+    ...m,
+    replyTo,
+    text,
+    attachments: mergeAttachments(m.attachments, res.payload.a),
+    links: extractLinks(text),
+    verified: res.verified,
+  };
+}
+
+export const openMessages = (list) => Promise.all((list || []).map(openMessage));
+
+export async function openConversation(c) {
+  return c?.lastMessage ? { ...c, lastMessage: await openMessage(c.lastMessage) } : c;
+}
+
+/* --------------------------------------------------------------- files */
+
+const resolvedUrls = new Map(); // upload url -> object URL, for instant re-renders
+
+export function kindForMime(mime = "") {
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  return "file";
+}
+
+/**
+ * Encrypt a file with a fresh key and upload the ciphertext. Returns the attachment with
+ * its private details (key, iv, name, type); those only ever travel inside encrypted messages.
+ */
+export async function uploadEncrypted(file, { kind = kindForMime(file.type), onProgress, signal } = {}) {
+  const { data, key, iv } = await core.encryptFile(new Uint8Array(await file.arrayBuffer()));
+  const blob = new Blob([data], { type: "application/octet-stream" });
+  const uploaded = await uploadFile(blob, { onProgress, signal, fields: { kind }, filename: "encrypted.bin" });
+  const att = { kind, url: uploaded.url, size: uploaded.size, key, iv, name: file.name || "file", mime: file.type || "application/octet-stream" };
+  // We already have the plaintext: show it without downloading and decrypting again.
+  const local = URL.createObjectURL(file);
+  fileUrls.set(att.url, Promise.resolve(local));
+  resolvedUrls.set(att.url, local);
+  return att;
+}
+
+/** Object URL if this file was already decrypted (lets images render without a flash). */
+export const cachedFileUrl = (a) => (a?.key ? resolvedUrls.get(a.url) || null : a?.url || null);
+
+/** A URL the browser can display: decrypted in memory for encrypted files. */
+export function fileUrl(a) {
+  if (!a?.url) return Promise.resolve("");
+  if (!a.key) return Promise.resolve(a.url);
+  let p = fileUrls.get(a.url);
+  if (!p) {
+    p = fetch(a.url, { credentials: "same-origin" })
+      .then((r) => {
+        if (!r.ok) throw new Error(`File unavailable (${r.status})`);
+        return r.arrayBuffer();
+      })
+      .then((bytes) => core.decryptFile(bytes, a.key, a.iv))
+      .then((plain) => {
+        const url = URL.createObjectURL(new Blob([plain], { type: a.mime || "application/octet-stream" }));
+        resolvedUrls.set(a.url, url);
+        return url;
+      });
+    fileUrls.set(a.url, p);
+    p.catch(() => fileUrls.delete(a.url));
+  }
+  return p;
+}
+
+export async function downloadAttachment(a) {
+  const href = await fileUrl(a);
+  const link = Object.assign(document.createElement("a"), { href, download: a.name || "file" });
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+/* -------------------------------------------------------- verification */
+
+export function safetyNumber(other) {
+  if (!me || !other?.publicKeys) return Promise.resolve(null);
+  return core.safetyNumber({ id: me.id, publicKeys: me.publicKeys }, { id: other._id, publicKeys: other.publicKeys });
+}

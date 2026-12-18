@@ -501,3 +501,58 @@ mark {
 .lightbox-nav.next {
   right: 20px;
 }
+
+/* Encryption */
+.e2ee-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--iris-wash);
+  color: var(--iris-text);
+  font-size: var(--fs-13);
+  line-height: 1.45;
+}
+.e2ee-note svg {
+  flex: none;
+  margin-top: 2px;
+}
+.e2ee-warning {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--danger-wash);
+  color: var(--danger);
+  font-size: var(--fs-13);
+  line-height: 1.45;
+}
+.e2ee-warning svg {
+  margin-top: 2px;
+}
+.e2ee-warning strong {
+  color: inherit;
+}
+.e2ee-warning .btn {
+  grid-column: 2;
+  justify-self: start;
+}
+.safety-number {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--paper-2);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-15, 15px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: center;
+  color: var(--ink);
+}
+.panel-hint svg {
+  vertical-align: -2px;
+}

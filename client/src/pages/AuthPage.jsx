@@ -17,6 +17,7 @@ function validate(mode, v) {
   if (!USERNAME.test(v.username)) e.username = "3–20 letters, numbers, dots or underscores";
   if (!/^\S+@\S+\.\S+$/.test(v.email)) e.email = "Enter a valid email address";
   if (v.password.length < 8) e.password = "Use at least 8 characters";
+  else if (v.password.length > 128) e.password = "Use at most 128 characters";
   return e;
 }
 
@@ -148,6 +149,11 @@ export default function AuthPage({ mode }) {
               </button>
             </div>
             {errors.password && <em className="field-error">{errors.password}</em>}
+            {!isLogin && !errors.password && (
+              <small className="field-hint">
+                Your password also unlocks your end-to-end encrypted messages. If you forget it, your message history can't be recovered.
+              </small>
+            )}
           </label>
 
           {formError && (
@@ -158,7 +164,7 @@ export default function AuthPage({ mode }) {
 
           <button className="btn btn-primary btn-block auth-submit" disabled={busy}>
             {busy && <LoaderCircle size={18} className="spinner" />}
-            {isLogin ? "Log in" : "Create account"}
+            {busy ? (isLogin ? "Unlocking your messages…" : "Creating your keys…") : isLogin ? "Log in" : "Create account"}
           </button>
 
           <p className="auth-switch">

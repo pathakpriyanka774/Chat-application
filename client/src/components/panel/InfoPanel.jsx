@@ -9,12 +9,14 @@ import {
   Image as ImageIcon,
   Link2,
   LoaderCircle,
+  Lock,
   LogOut,
   Mic,
   Pencil,
   Phone,
   Pin,
   Search,
+  ShieldAlert,
   ShieldCheck,
   ShieldOff,
   UserMinus,
@@ -25,14 +27,17 @@ import {
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, uploadFile } from "../../lib/api";
+import { fileUrl, openMessages, safetyNumber } from "../../lib/e2ee";
 import { formatLastSeen, formatListTime, hostOf, plural } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
 import { useMediaQuery, WIDE } from "../../hooks/useMediaQuery";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
 import { toast } from "../../store/toast";
+import { trustOf, useTrust } from "../../store/trust";
 import { useUI } from "../../store/ui";
 import { Avatar, ConversationAvatar, UserAvatar } from "../common/Avatar";
+import { SecureImage } from "../common/SecureImage";
 import { Confirm } from "../common/Confirm";
 import { Menu } from "../common/Popover";
 import { FileCard, VoicePlayer } from "../chat/Attachments";
@@ -56,6 +61,7 @@ function Highlight({ text, query }) {
 
 function SearchSection({ conv, query, setQuery, autoFocus, afterJump }) {
   const [results, setResults] = useState(null);
+  const [progress, setProgress] = useState(null);
   const q = useDeferredValue(query.trim());
   const inputRef = useRef(null);
 
@@ -66,10 +72,17 @@ function SearchSection({ conv, query, setQuery, autoFocus, afterJump }) {
   useEffect(() => {
     if (q.length < 2) return setResults(null);
     const ctrl = new AbortController();
+    // Messages are end-to-end encrypted, so search runs here, on decrypted history.
     const t = setTimeout(() => {
-      api(`/conversations/${conv._id}/messages/search${api.qs({ q })}`, { signal: ctrl.signal })
-        .then(({ items }) => setResults(items))
-        .catch((e) => e.name !== "AbortError" && setResults([]));
+      setProgress({ scanned: 0, searching: true });
+      useChat
+        .getState()
+        .searchMessages(conv._id, q, { signal: ctrl.signal, onProgress: (p) => setProgress({ ...p, searching: true }) })
+        .then(({ items, scanned, complete }) => {
+          setResults(items);
+          setProgress({ scanned, complete, searching: false });
+        })
+        .catch((e) => e.name !== "AbortError" && (setResults([]), setProgress(null)));
     }, 220);
     return () => {
       clearTimeout(t);
@@ -95,9 +108,17 @@ function SearchSection({ conv, query, setQuery, autoFocus, afterJump }) {
           </button>
         )}
       </label>
+      {!results && progress?.searching && (
+        <p className="panel-hint">
+          <Lock size={13} /> Searching on this device… {progress.scanned} messages checked
+        </p>
+      )}
       {results && (
         <div className="search-results">
-          <p className="panel-hint">{results.length ? plural(results.length, "result") : `No messages contain “${q}”`}</p>
+          <p className="panel-hint">
+            {results.length ? plural(results.length, "result") : `No messages contain “${q}”`}
+            {progress && !progress.complete && !progress.searching && ` in the latest ${progress.scanned} messages`}
+          </p>
           <ul>
             {results.map((m) => (
               <li key={m._id}>
@@ -142,6 +163,7 @@ function SharedSection({ conv }) {
     setData((d) => ({ ...d, [kind]: { ...(more ? prev : { items: [] }), loading: true } }));
     try {
       const r = await api(`/conversations/${conv._id}/media${api.qs({ kind, before, limit: kind === "image" ? 24 : 15 })}`);
+      r.items = await openMessages(r.items);
       setData((d) => ({ ...d, [kind]: { items: more ? [...prev.items, ...r.items] : r.items, hasMore: r.hasMore, loading: false } }));
     } catch {
       setData((d) => ({ ...d, [kind]: { ...d[kind], loading: false } }));
@@ -188,15 +210,20 @@ function SharedSection({ conv }) {
             <button
               key={a.url}
               className="media-cell"
-              onClick={() => open(pictures.map((p) => ({ url: p.url, name: p.name })), pictures.indexOf(a))}
+              onClick={() => open(pictures, pictures.indexOf(a))}
               aria-label={`Open ${a.name || "image"}`}
             >
-              <img src={a.url} alt="" loading="lazy" decoding="async" />
+              <SecureImage a={a} alt="" decoding="async" />
             </button>
           ) : (
-            <a key={a.url} className="media-cell video" href={a.url} target="_blank" rel="noreferrer" aria-label="Open video">
+            <button
+              key={a.url}
+              className="media-cell video"
+              onClick={() => fileUrl(a).then((u) => window.open(u, "_blank", "noopener"))}
+              aria-label="Open video"
+            >
               <Video size={20} />
-            </a>
+            </button>
           )
         )}
       </div>
@@ -295,6 +322,91 @@ function PinnedSection({ conv }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+function SafetyNumber({ peer }) {
+  const [code, setCode] = useState(null);
+  useEffect(() => {
+    let live = true;
+    safetyNumber(peer).then((c) => live && setCode(c));
+    return () => {
+      live = false;
+    };
+  }, [peer]);
+  if (!code) return null;
+  const groups = code.match(/.{5}/g);
+  return (
+    <div className="safety-number" aria-label={`Safety number ${groups.join(" ")}`}>
+      {groups.map((g, i) => (
+        <span key={i}>{g}</span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * How this chat is protected, and the tools to check it: the safety number (compare it in
+ * person or on a call; if it matches, nobody in between can read your messages) and a
+ * warning if a contact's key has changed since you first talked.
+ */
+function EncryptionSection({ conv, peer, me }) {
+  const records = useTrust((s) => s.records);
+  const isGroup = conv.type === "group";
+  const others = conv.participants.map((p) => p.user).filter((u) => u._id !== me);
+  const changed = others.filter((u) => trustOf(records, u) === "changed");
+  const state = peer ? trustOf(records, peer) : null;
+  const missingKeys = others.filter((u) => !u.publicKeys);
+
+  return (
+    <section className="panel-section">
+      <h3 className="panel-label">Encryption</h3>
+      <p className="e2ee-note">
+        <Lock size={15} />
+        <span>
+          Messages, photos, files and voice notes are end-to-end encrypted.{" "}
+          {isGroup ? `Only the ${conv.participants.length} members can read them.` : `Only you and ${peer?.displayName} can read them.`} Not even
+          ChitChat's server can.
+        </span>
+      </p>
+      {missingKeys.length > 0 && (
+        <p className="panel-hint">
+          {missingKeys.map((u) => u.displayName).join(", ")} {missingKeys.length > 1 ? "haven't" : "hasn't"} set up encryption yet and will see new
+          messages once they sign in again.
+        </p>
+      )}
+      {changed.map((u) => (
+        <div key={u._id} className="e2ee-warning" role="alert">
+          <ShieldAlert size={17} />
+          <span>
+            <strong>{u.displayName}'s security code changed.</strong> This can mean someone is intercepting messages. Compare the safety number
+            with them before trusting it.
+          </span>
+          <button className="btn btn-ghost btn-sm" onClick={() => useTrust.getState().accept(u._id)}>
+            Accept
+          </button>
+        </div>
+      ))}
+      {peer?.publicKeys && state !== "changed" && (
+        <>
+          <p className="panel-hint">Compare this number with {peer.displayName} in person or on a call. If it matches on both phones, your chat is secure.</p>
+          <SafetyNumber peer={peer} />
+          <div className="setting-row">
+            <span>
+              <strong>{state === "verified" ? "Verified" : "Mark as verified"}</strong>
+              <small>{state === "verified" ? "You compared safety numbers" : "After the numbers match"}</small>
+            </span>
+            <button
+              role="switch"
+              className="switch"
+              aria-checked={state === "verified"}
+              aria-label="Mark as verified"
+              onClick={() => useTrust.getState().setVerified(peer, state !== "verified")}
+            />
+          </div>
+        </>
+      )}
     </section>
   );
 }
@@ -546,6 +658,7 @@ export function InfoPanel({ conversationId }) {
             <PinnedSection conv={conv} />
             <SharedSection conv={conv} />
             {isGroup && <Members conv={conv} me={me} isAdmin={isAdmin} />}
+            <EncryptionSection conv={conv} peer={isGroup ? null : peer} me={me} />
             <section className="panel-section">
               <h3 className="panel-label">Preferences</h3>
               <div className="setting-row">

@@ -39,7 +39,7 @@ const qs = (params) => {
 api.qs = qs;
 
 /** Upload one file with progress. Resolves to the attachment descriptor from the server. */
-export function uploadFile(file, { onProgress, signal } = {}) {
+export function uploadFile(file, { onProgress, signal, fields = {}, filename } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/uploads");
@@ -53,7 +53,9 @@ export function uploadFile(file, { onProgress, signal } = {}) {
     xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
     signal?.addEventListener("abort", () => xhr.abort());
     const form = new FormData();
-    form.append("file", file);
+    for (const [k, v] of Object.entries(fields)) form.append(k, v);
+    if (filename) form.append("file", file, filename);
+    else form.append("file", file);
     xhr.send(form);
   });
 }

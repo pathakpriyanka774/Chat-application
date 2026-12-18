@@ -27,12 +27,17 @@ const userSchema = new mongoose.Schema(
     // Legacy (2023) fields: base64 SVG avatars from multiavatar
     isAvatarImageSet: { type: Boolean, select: false },
     avatarImage: { type: String, default: "" },
+    // End-to-end encryption (see shared/e2ee-core.js). The server stores only public keys
+    // and the private keys sealed with a key derived from the password in the browser.
+    kdf: { salt: String, iterations: Number },
+    publicKeys: { dh: String, sign: String },
+    keyVault: { iv: String, ct: String },
   },
   { timestamps: true }
 );
 
 /** Fields safe to expose to other users. */
-export const PUBLIC_USER_FIELDS = "username displayName bio avatar avatarImage lastSeen";
+export const PUBLIC_USER_FIELDS = "username displayName bio avatar avatarImage lastSeen publicKeys";
 
 export function toPublicUser(u) {
   if (!u) return null;
@@ -44,11 +49,18 @@ export function toPublicUser(u) {
     bio: u.bio || "",
     avatar: u.avatar || (u.avatarImage ? `data:image/svg+xml;base64,${u.avatarImage}` : ""),
     lastSeen: u.lastSeen,
+    publicKeys: u.publicKeys?.dh ? { dh: u.publicKeys.dh, sign: u.publicKeys.sign } : null,
   };
 }
 
 export function toSelfUser(u) {
-  return { ...toPublicUser(u), email: u.email, createdAt: u.createdAt };
+  return {
+    ...toPublicUser(u),
+    email: u.email,
+    createdAt: u.createdAt,
+    kdf: u.kdf?.salt ? { salt: u.kdf.salt, iterations: u.kdf.iterations } : null,
+    keyVault: u.keyVault?.ct ? { iv: u.keyVault.iv, ct: u.keyVault.ct } : null,
+  };
 }
 
 export const User = mongoose.model("User", userSchema, "users");

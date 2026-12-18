@@ -12,7 +12,7 @@ export const badRequest = (msg, details) => new HttpError(400, msg, details);
 export const unauthorized = (msg = "Not authenticated") => new HttpError(401, msg);
 export const forbidden = (msg = "Not allowed") => new HttpError(403, msg);
 export const notFound = (msg = "Not found") => new HttpError(404, msg);
-export const conflict = (msg) => new HttpError(409, msg);
+export const conflict = (msg, details) => new HttpError(409, msg, details);
 
 export const isObjectId = (v) => typeof v === "string" && mongoose.isValidObjectId(v) && /^[a-f\d]{24}$/i.test(v);
 

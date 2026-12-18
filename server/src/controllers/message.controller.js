@@ -1,25 +1,39 @@
 import { z } from "zod";
 import { Conversation } from "../models/Conversation.js";
 import { Message } from "../models/Message.js";
-import { broadcastConversation, createMessage, loadConversationForMember, loadMessageDTO } from "../services/chat.service.js";
+import {
+  assertCurrentEpoch,
+  broadcastConversation,
+  createMessage,
+  loadConversationForMember,
+  loadMessageDTO,
+} from "../services/chat.service.js";
 import { MESSAGE_POPULATE, toMessageDTO } from "../services/serialize.js";
 import { emitToConversation } from "../socket/index.js";
-import { badRequest, escapeRegex, extractLinks, forbidden, isObjectId, notFound } from "../utils/http.js";
+import { badRequest, forbidden, isObjectId, notFound } from "../utils/http.js";
 
 const objectId = z.string().refine(isObjectId, "Invalid id");
 const MAX_PINS = 20;
 const MAX_DISTINCT_REACTIONS = 20;
 
+/**
+ * Public part of an attachment. Names, dimensions, waveforms and the file key travel
+ * inside the encrypted message; unknown fields are dropped so nothing private is stored.
+ */
 const attachment = z.object({
   kind: z.enum(["image", "video", "audio", "voice", "file"]),
   url: z.string().max(200),
-  name: z.string().trim().max(255).optional(),
-  mime: z.string().max(120).optional(),
+  mime: z.literal("application/octet-stream").optional().default("application/octet-stream"),
   size: z.number().int().min(0).max(1024 ** 3).optional(),
-  width: z.number().int().min(1).max(20000).optional(),
-  height: z.number().int().min(1).max(20000).optional(),
-  duration: z.number().min(0).max(3 * 3600).optional(),
-  waveform: z.array(z.number().min(0).max(1)).max(128).optional(),
+});
+
+const b64url = (max) => z.string().min(1).max(max).regex(/^[A-Za-z0-9_-]+$/, "Invalid encoding");
+export const e2eeSchema = z.object({
+  v: z.literal(1),
+  epoch: z.number().int().min(1),
+  iv: b64url(32),
+  ct: b64url(120_000),
+  sig: b64url(128),
 });
 
 export const listSchema = z.object({
@@ -29,20 +43,17 @@ export const listSchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional().default(40),
 });
 
-export const searchSchema = z.object({ q: z.string().trim().min(2, "Type at least 2 characters").max(100) });
+// Every user message is end-to-end encrypted: plaintext is rejected.
+export const sendSchema = z.object({
+  e2ee: e2eeSchema,
+  hasLinks: z.boolean().optional().default(false),
+  attachments: z.array(attachment).max(10).optional().default([]),
+  replyTo: objectId.nullish(),
+  threadRoot: objectId.nullish(),
+  clientId: z.string().max(64).optional(),
+});
 
-export const sendSchema = z
-  .object({
-    text: z.string().max(5000).optional().default(""),
-    attachments: z.array(attachment).max(10).optional().default([]),
-    replyTo: objectId.nullish(),
-    threadRoot: objectId.nullish(),
-    clientId: z.string().max(64).optional(),
-  })
-  .transform((v) => ({ ...v, text: v.text.trim() }))
-  .refine((v) => v.text || v.attachments.length, { message: "Message is empty" });
-
-export const editSchema = z.object({ text: z.string().trim().min(1, "Message can't be empty").max(5000) });
+export const editSchema = z.object({ e2ee: e2eeSchema, hasLinks: z.boolean().optional().default(false) });
 export const reactionSchema = z.object({ emoji: z.string().trim().min(1).max(16) });
 
 async function loadOwnedContext(messageId, userId) {
@@ -91,32 +102,14 @@ export async function list(req, res) {
   res.json({ items: page.slice(0, limit).reverse().map((m) => toMessageDTO(m)), hasMore });
 }
 
-export async function search(req, res) {
-  const { conv, me } = await loadConversationForMember(req.params.id, req.userId);
-  const items = await Message.find({
-    conversation: conv._id,
-    kind: "user",
-    deletedAt: null,
-    createdAt: { $gt: me.clearedAt || new Date(0) },
-    text: new RegExp(escapeRegex(req.validQuery.q), "i"),
-  })
-    .sort({ createdAt: -1 })
-    .limit(50)
-    .populate({ path: "sender", select: "username displayName avatar avatarImage" })
-    .lean();
-  res.json({ items: items.map((m) => toMessageDTO(m)) });
-}
-
 export async function send(req, res) {
   const { conv } = await loadConversationForMember(req.params.id, req.userId);
-  const { text, attachments, replyTo, threadRoot, clientId } = req.body;
-  for (const a of attachments) {
-    if (a.kind === "voice" && !String(a.mime || "").startsWith("audio/")) throw badRequest("Voice messages must be audio");
-  }
+  const { e2ee, hasLinks, attachments, replyTo, threadRoot, clientId } = req.body;
   const message = await createMessage({
     conv,
     senderId: req.userId,
-    text,
+    e2ee,
+    hasLinks,
     attachments,
     replyTo: replyTo || null,
     threadRoot: threadRoot || null,
@@ -126,11 +119,14 @@ export async function send(req, res) {
 }
 
 export async function edit(req, res) {
-  const { msg } = await loadOwnedContext(req.params.id, req.userId);
+  const { msg, conv } = await loadOwnedContext(req.params.id, req.userId);
   if (String(msg.sender) !== req.userId || msg.kind !== "user") throw forbidden("You can only edit your own messages");
   if (msg.deletedAt) throw badRequest("This message was deleted");
-  msg.text = req.body.text;
-  msg.links = extractLinks(req.body.text);
+  assertCurrentEpoch(conv, req.userId, req.body.e2ee);
+  msg.e2ee = req.body.e2ee;
+  msg.hasLinks = req.body.hasLinks;
+  msg.text = "";
+  msg.links = [];
   msg.editedAt = new Date();
   await msg.save();
   const dto = await loadMessageDTO(msg._id);

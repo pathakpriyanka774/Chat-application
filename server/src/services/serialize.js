@@ -7,8 +7,8 @@ export const MESSAGE_POPULATE = [
   { path: "sender", select: PUBLIC_USER_FIELDS },
   {
     path: "replyTo",
-    select: "sender text attachments kind deletedAt createdAt",
-    populate: { path: "sender", select: "username displayName" },
+    select: "sender text attachments kind deletedAt createdAt e2ee",
+    populate: { path: "sender", select: PUBLIC_USER_FIELDS },
   },
   { path: "threadParticipants", select: PUBLIC_USER_FIELDS, perDocumentLimit: 3 },
 ];
@@ -18,10 +18,11 @@ function toReplyPreview(r) {
   const deleted = Boolean(r.deletedAt);
   return {
     _id: id(r),
-    sender: r.sender ? { _id: id(r.sender), displayName: r.sender.displayName || r.sender.username } : null,
+    sender: r.sender?._id ? toPublicUser(r.sender) : null,
     text: deleted ? "" : (r.text || "").slice(0, 200),
+    e2ee: deleted ? null : r.e2ee || null,
     attachment: deleted ? null : r.attachments?.[0]
-      ? { kind: r.attachments[0].kind, name: r.attachments[0].name, url: r.attachments[0].url }
+      ? { kind: r.attachments[0].kind, name: r.attachments[0].name, url: r.attachments[0].url, mime: r.attachments[0].mime }
       : null,
     deleted,
     createdAt: r.createdAt,
@@ -39,6 +40,8 @@ export function toMessageDTO(m, extra) {
     text: deleted ? "" : m.text || "",
     attachments: deleted ? [] : m.attachments || [],
     links: deleted ? [] : m.links || [],
+    e2ee: deleted ? null : m.e2ee || null,
+    hasLinks: !deleted && Boolean(m.hasLinks),
     replyTo: deleted ? null : toReplyPreview(m.replyTo),
     threadRoot: id(m.threadRoot),
     threadCount: m.threadCount || 0,
@@ -75,6 +78,8 @@ export function toSharedConversationDTO(c) {
     pinnedMessages: (c.pinnedMessages || []).map(id),
     lastMessageAt: c.lastMessageAt,
     createdAt: c.createdAt,
+    keyEpoch: c.keyEpoch || 0,
+    keyEpochMembers: (c.keyEpochMembers || []).map(id),
   };
 }
 

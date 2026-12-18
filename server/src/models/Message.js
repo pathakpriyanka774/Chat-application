@@ -12,7 +12,7 @@ const attachmentSchema = new mongoose.Schema(
     width: Number,
     height: Number,
     duration: Number, // seconds (audio / voice / video)
-    waveform: [Number], // 0..1 peaks for voice messages
+    waveform: { type: [Number], default: undefined }, // 0..1 peaks (plaintext legacy messages only)
   },
   { _id: false }
 );
@@ -25,6 +25,18 @@ const reactionSchema = new mongoose.Schema(
   { _id: false }
 );
 
+/** Encrypted body: AES-GCM under the conversation's epoch key, signed by the sender. */
+const e2eeSchema = new mongoose.Schema(
+  {
+    v: { type: Number, required: true },
+    epoch: { type: Number, required: true },
+    iv: { type: String, required: true },
+    ct: { type: String, required: true },
+    sig: { type: String, required: true },
+  },
+  { _id: false }
+);
+
 const messageSchema = new mongoose.Schema(
   {
     conversation: { type: ObjectId, ref: "Conversation", required: true },
@@ -32,7 +44,9 @@ const messageSchema = new mongoose.Schema(
     kind: { type: String, enum: ["user", "system"], default: "user" },
     text: { type: String, maxlength: 5000, default: "" },
     attachments: { type: [attachmentSchema], default: [] },
-    links: { type: [String], default: [] },
+    links: { type: [String], default: [] }, // plaintext (system/legacy) messages only
+    e2ee: { type: e2eeSchema, default: undefined },
+    hasLinks: { type: Boolean, default: false }, // lets the "Links" tab find encrypted messages
     // WhatsApp-style quoted reply (stays in main timeline)
     replyTo: { type: ObjectId, ref: "Message", default: null },
     // Slack-style thread: replies carry threadRoot and are hidden from main timeline
@@ -53,6 +67,7 @@ messageSchema.index({ conversation: 1, threadRoot: 1, createdAt: -1 });
 // Shared media / files / links panels
 messageSchema.index({ conversation: 1, "attachments.kind": 1, createdAt: -1 });
 messageSchema.index({ conversation: 1, links: 1, createdAt: -1 });
+messageSchema.index({ conversation: 1, hasLinks: 1, createdAt: -1 });
 messageSchema.index({ legacyId: 1 }, { sparse: true });
 
 // New collection name so the legacy "messages" collection stays untouched

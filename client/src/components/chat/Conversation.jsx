@@ -1,4 +1,4 @@
-import { ArrowLeft, Info, Phone, Pin, Search, Upload, Video } from "lucide-react";
+import { ArrowLeft, Info, Phone, Pin, Search, ShieldAlert, Upload, Video } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { formatLastSeen } from "../../lib/format";
@@ -6,6 +6,7 @@ import { messagePreview } from "../../lib/preview";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
 import { toast } from "../../store/toast";
+import { trustOf, useTrust } from "../../store/trust";
 import { useUI } from "../../store/ui";
 import { ConversationAvatar } from "../common/Avatar";
 import { Composer } from "./Composer";
@@ -60,6 +61,25 @@ function PinnedBar({ conv }) {
         </span>
       </span>
     </button>
+  );
+}
+
+/** Shown when someone's encryption key differs from the one we first saw. */
+function KeyChangeBanner({ conv, me }) {
+  const records = useTrust((s) => s.records);
+  const changed = conv.participants.map((p) => p.user).filter((u) => u._id !== me && trustOf(records, u) === "changed");
+  if (!changed.length) return null;
+  const names = changed.map((u) => u.displayName).join(", ");
+  return (
+    <div className="key-banner" role="alert">
+      <ShieldAlert size={17} />
+      <span>
+        {names}'s security code changed. Check the safety number before sharing anything sensitive.
+      </span>
+      <button className="btn btn-ghost btn-sm" onClick={() => useUI.getState().openPanel("info")}>
+        Review
+      </button>
+    </div>
   );
 }
 
@@ -123,6 +143,7 @@ export function Conversation({ id }) {
           </button>
         </div>
       </header>
+      <KeyChangeBanner conv={conv} me={me} />
       <PinnedBar conv={conv} />
       <MessageList conv={conv} />
       <Composer ref={composer} convId={id} composerKey={id} placeholder={`Message ${conv.type === "group" ? conversationTitle(conv, me) : conversationTitle(conv, me).split(" ")[0]}`} />

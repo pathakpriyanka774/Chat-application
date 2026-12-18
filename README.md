@@ -1,6 +1,6 @@
 # ChitChat 2.0
 
-Realtime chat for teams and friends: direct and group conversations, replies, threads, reactions, voice messages, file sharing, pinned messages, read receipts and search.
+Realtime chat for teams and friends: direct and group conversations, replies, threads, reactions, voice messages, file sharing, pinned messages, read receipts and search. Messages and files are end-to-end encrypted: the server stores and relays only ciphertext.
 
 Version 2.0 is a rebuild of the 2023 assessment project. The client, server, data model and realtime layer were all rewritten. Existing users and messages can be migrated (see [Migrating from 2023](#migrating-from-the-2023-version)).
 
@@ -16,7 +16,8 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | Voice messages | Record in the browser, waveform playback, 1×/1.5×/2× speed |
 | Files | Images (grid and lightbox), PDFs, docs, audio, video, with upload progress, paste and drag-and-drop |
 | Pinned messages | Pin bar in the header that cycles through pins; list in the info panel |
-| Search | Conversation list and people search; full-text search inside a chat with highlighted matches |
+| End-to-end encryption | Messages, photos, files and voice notes are encrypted in the browser; safety numbers, "verified" contacts and key-change warnings ([details](#end-to-end-encryption)) |
+| Search | Conversation list and people search; search inside a chat (runs in the browser, on decrypted messages) with highlighted matches |
 | Groups | Create, rename, describe, set a photo; admins add/remove members and promote/demote; system messages for changes |
 | Info panel | Profile or group info, shared Media / Files / Links / Voice with counts, members, mute, pin, clear history |
 | Notifications | Minimal in-app toasts, optional sound and desktop notifications, per-chat mute |
@@ -119,7 +120,7 @@ browser ──────────── websocket (ticket) ─────�
    - `CLIENT_ORIGIN`: your Vercel address. You can fill this in after step 3.
    Once it's live, open `https://<service>.onrender.com/api/health`. It should return `{"ok":true}`.
 3. **Vercel.** Choose *Add New → Project*, import this repository and set **Root Directory** to `client`. [`client/vercel.json`](client/vercel.json) sets up the build, the rewrites to Render and the security headers. If Render gave your service a different address than `chitchat-api-tgzi.onrender.com`, change it in `client/vercel.json`. It appears three times: in two rewrites and in the `connect-src` policy.
-4. **Demo data.** On its first start, Render loads the demo workspace (log in as `demo` / `password123`), but only while the database has no users. To start without demo data, change Render's start command to `npm start`.
+4. **Demo data.** On its first start, Render loads the demo workspace (log in as `demo` / `password123`), but only while the database has no users. To start without demo data, change Render's start command to `npm start`. To replace existing demo data (for example, the unencrypted demo from before end-to-end encryption), drop the database's collections in Atlas, then restart the Render service.
 
 Things to know about the free plans:
 - Render sleeps after 15 minutes without traffic. The first visit after that takes about a minute, and the app shows a "Starting the server" note meanwhile.
@@ -133,7 +134,7 @@ npm test                                         # uses mongodb://127.0.0.1:2701
 TEST_MONGO_URL=mongodb://host:port npm test      # or another MongoDB
 ```
 
-The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, search, pagination, uploads and group admin rules.
+The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, pagination, uploads and group admin rules. It also checks the encryption: the database holds only ciphertext, plaintext and stale keys are refused, keys rotate when members change, and every signature verifies.
 
 ## Migrating from the 2023 version
 
@@ -144,6 +145,50 @@ npm --prefix server run migrate:legacy
 ```
 
 The migration groups old messages into one direct conversation per pair of users and keeps the original timestamps. It is safe to run more than once. Once you've checked the result, you can drop the old `messages` collection.
+
+## End-to-end encryption
+
+Everything is built on the browser's WebCrypto API, with no extra crypto libraries. The same module, `e2ee-core.js`, runs in the browser and in Node (the seed script and tests use it). There are two identical copies, one per deploy root, and a test fails if they drift apart.
+
+**Your password never leaves the browser.** It goes through PBKDF2-SHA256 (600,000 iterations) with a per-user salt, and then HKDF splits the result into two keys:
+
+- an *auth secret*, which is sent instead of the password and bcrypt-hashed by the server, and
+- a *vault key*, which stays in the browser and encrypts your private keys. The encrypted bundle (the "key vault") is stored on the server so you can sign in on another device.
+
+**Each user has two key pairs.** X25519 is used for key agreement and Ed25519 for signatures. On each device the private keys are kept in IndexedDB as non-extractable `CryptoKey`s. If they're missing, for example on a new browser or after site data was cleared, the app asks for your password to unlock them.
+
+**Each conversation has its own key.**
+
+- It's a random AES-256-GCM key. A copy is wrapped for each member: an ephemeral X25519 exchange, then HKDF, then AES-GCM.
+- The member who creates the key signs every wrapped copy with Ed25519, so the server can't hand out a key of its own.
+- When members join or leave, the next sender rotates to a new key (a new "epoch"). Removed members can't read anything sent afterwards.
+- New members start with an empty history. They never receive the keys to older messages.
+
+**Each message** is encrypted with AES-256-GCM. The conversation, sender and epoch are bound in as associated data, so the server can't move a message to another chat or change who it's from. Each message is also signed by its sender. The encrypted payload holds the text and the private part of every attachment: its file name, type, dimensions, waveform, and the file's own key. Each file is encrypted with its own key before upload, and the server stores it as `application/octet-stream`.
+
+**Checking who you're talking to.** Every direct chat shows a 60-digit safety number in the info panel. If it matches on both screens, no one is intercepting your messages. You can then mark the contact as verified. The app remembers each contact's key the first time it sees it ("trust on first use") and warns you if that key ever changes.
+
+### What the server can still see
+
+End-to-end encryption hides what you say, not that you said something. The server can still see:
+
+- who is in which conversation and when messages are sent
+- message, file and attachment sizes, and whether an attachment is an image, file, voice note or video
+- reactions, read receipts, pins and edit/delete events
+- whether a message contains a link (this powers the Links tab)
+- profiles: names, usernames, avatars and status (these aren't encrypted)
+
+### Trade-offs to know about
+
+- **A forgotten password means lost messages.** No one, including the server, can reset it. Changing your password while signed in is fine: it re-encrypts your key vault with the new password and keeps the same keys.
+- **Search runs in your browser.** It decrypts the last 2,000 messages of the chat. The server-side search endpoint was removed.
+- **You trust the code the website serves.** This is true of every web-based E2EE app. Someone who controls the Vercel deployment could ship JavaScript that leaks keys. Native apps and code signing reduce this risk but don't eliminate it.
+- **No forward secrecy within an epoch.** If a device's keys are stolen, the attacker can read that device's conversations up to the next key rotation. The Signal protocol's per-message ratchet avoids this, at the cost of much more complex multi-device and group handling.
+- **Browser support:** Chrome 137+, Edge 137+, Firefox 129+, Safari 17+. It needs a secure context (HTTPS, or `localhost` in development).
+
+### Upgrading existing accounts
+
+Accounts created before encryption still work. On their first login after the upgrade, the browser generates their keys and replaces the stored password hash. Messages sent before the upgrade stay unencrypted, as they are on the server, and show without a lock. For a clean start, drop the database and let the seed run again (see the deploy notes).
 
 ## Security notes
 
@@ -171,9 +216,12 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/auth/register`, `/auth/login`, `/auth/logout` | Session lifecycle |
+| POST | `/auth/prelogin` | Key-derivation salt for a username or email (a fake, stable one for unknown users) |
+| POST | `/auth/register`, `/auth/login`, `/auth/logout` | Session lifecycle (the password field carries the derived auth secret) |
 | GET | `/auth/session` | Current user or `null` |
-| POST | `/auth/password` | Change password |
+| POST | `/auth/password` | Change password (new auth secret, salt and re-encrypted key vault) |
+| GET | `/keys` | My wrapped conversation keys, with their creators' signing keys |
+| GET / POST | `/conversations/:id/keys[?epoch]` | Fetch or publish a conversation key epoch (one signed copy per member) |
 | GET / PATCH | `/users`, `/users/me` | Directory search, update profile |
 | POST | `/uploads` | Upload one file (`file` field), returns an attachment descriptor |
 | GET | `/conversations` | My conversations with unread counts |
@@ -182,9 +230,8 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | POST / DELETE / PATCH | `/conversations/:id/members[/:userId]` | Add, remove/leave, change role |
 | POST | `/conversations/:id/clear` | Clear history for me |
 | GET | `/conversations/:id/messages?before&after&thread` | Paginated timeline or a thread |
-| GET | `/conversations/:id/messages/search?q` | Search inside a chat |
 | GET | `/conversations/:id/media[/summary]`, `/pins` | Shared media/files/links/voice, pinned messages |
-| POST | `/conversations/:id/messages` | Send (text, attachments, `replyTo`, `threadRoot`) |
+| POST | `/conversations/:id/messages` | Send an encrypted envelope (`e2ee`, public attachment parts, `replyTo`, `threadRoot`); plaintext is refused |
 | PATCH / DELETE | `/messages/:id` | Edit, delete for everyone |
 | POST | `/messages/:id/reactions`, `/messages/:id/pin` | Toggle reaction, toggle pin |
 

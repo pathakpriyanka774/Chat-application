@@ -1,22 +1,43 @@
-import { Download, Pause, Play } from "lucide-react";
+import { Download, Loader2, Pause, Play } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
+import { useFileUrl } from "../../hooks/useFileUrl";
+import { downloadAttachment } from "../../lib/e2ee";
 import { fileExt, formatBytes, formatDuration } from "../../lib/format";
+import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
+import { SecureImage } from "../common/SecureImage";
 
 const EXT_TONE = { PDF: "red", DOC: "blue", DOCX: "blue", XLS: "green", XLSX: "green", CSV: "green", PPT: "amber", PPTX: "amber", ZIP: "grey", TXT: "grey", FIG: "violet" };
 
+/** Download decrypts the file in the browser first, so it's a button rather than a link. */
 export function FileCard({ a, compact }) {
   const ext = fileExt(a.name);
+  const [busy, setBusy] = useState(false);
+  const download = async () => {
+    setBusy(true);
+    try {
+      await downloadAttachment(a);
+    } catch (err) {
+      toast.error("Download failed", err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <a className={`file-card ${compact ? "compact" : ""}`} href={a.url} download={a.name} title={`Download ${a.name}`}>
+    <button type="button" className={`file-card ${compact ? "compact" : ""}`} onClick={download} title={`Download ${a.name}`} aria-busy={busy}>
       <span className={`file-ext tone-${EXT_TONE[ext] || "violet"}`}>{ext}</span>
       <span className="file-info">
         <strong>{a.name}</strong>
         <small>{formatBytes(a.size)}</small>
       </span>
-      <Download size={17} className="file-dl" aria-hidden="true" />
-    </a>
+      {busy ? <Loader2 size={17} className="file-dl spin" aria-hidden="true" /> : <Download size={17} className="file-dl" aria-hidden="true" />}
+    </button>
   );
+}
+
+function SecureVideo({ a }) {
+  const { url } = useFileUrl(a);
+  return url ? <video className="msg-video" src={url} controls preload="metadata" /> : <span className="msg-video skeleton" aria-label="Loading video" />;
 }
 
 export function ImageGrid({ images }) {
@@ -30,11 +51,11 @@ export function ImageGrid({ images }) {
         <button
           key={img.url}
           className="img-cell"
-          onClick={() => open(images.map((x) => ({ url: x.url, name: x.name })), i)}
+          onClick={() => open(images, i)}
           aria-label={`Open ${img.name || "image"}`}
           style={single && img.width ? { aspectRatio: `${img.width} / ${img.height}` } : undefined}
         >
-          <img src={img.url} alt={img.name || ""} loading="lazy" decoding="async" width={img.width} height={img.height} />
+          <SecureImage a={img} alt={img.name || ""} decoding="async" width={img.width} height={img.height} />
           {extra > 0 && i === 3 && <span className="img-more">+{extra}</span>}
         </button>
       ))}
@@ -55,6 +76,7 @@ export const VoicePlayer = memo(function VoicePlayer({ a }) {
   const [time, setTime] = useState(0);
   const [rate, setRate] = useState(1);
   const bars = a.waveform?.length ? a.waveform : fallbackWave(a.url);
+  const { url: src } = useFileUrl(a);
   const duration = a.duration || audio.current?.duration || 0;
 
   useEffect(() => () => audio.current?.pause(), []);
@@ -115,7 +137,7 @@ export const VoicePlayer = memo(function VoicePlayer({ a }) {
       </button>
       <audio
         ref={audio}
-        src={a.url}
+        src={src || undefined}
         preload="metadata"
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
@@ -145,7 +167,7 @@ export function Attachments({ items }) {
         a.kind === "voice" || a.kind === "audio" ? (
           <VoicePlayer key={a.url} a={a} />
         ) : a.kind === "video" ? (
-          <video key={a.url} className="msg-video" src={a.url} controls preload="metadata" />
+          <SecureVideo key={a.url} a={a} />
         ) : (
           <FileCard key={a.url} a={a} />
         )
