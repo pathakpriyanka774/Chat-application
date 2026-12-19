@@ -1,0 +1,428 @@
+/* ================= Saved ================= */
+.side.saved,
+.side.saved-view {
+  position: relative;
+}
+
+/* Collections: one quiet, scrollable line */
+.collections {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.collections button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line-strong);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+  transition: background var(--fast), color var(--fast), border-color var(--fast);
+}
+.collections button:hover {
+  color: var(--text);
+  background: var(--paper-2);
+}
+.collections button[aria-pressed="true"] {
+  background: var(--iris-wash);
+  border-color: transparent;
+  color: var(--iris-text);
+}
+.collections span {
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+/* Rows */
+.saved-item {
+  position: relative;
+}
+.saved-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 16px;
+  cursor: pointer;
+  transition: background var(--fast) var(--ease);
+}
+.saved-item[draggable="true"]:active .saved-row {
+  cursor: grabbing;
+}
+.saved-item:hover .saved-row,
+.saved-item.menu-open .saved-row {
+  background: var(--paper-2);
+}
+.saved-row:focus-visible,
+.saved-grid .media-cell:focus-visible {
+  outline: 2px solid var(--iris);
+  outline-offset: -2px;
+}
+.saved-thumb {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--iris-wash);
+  color: var(--iris-text);
+}
+.saved-thumb.file-ext {
+  color: #fff;
+}
+.saved-thumb.tone-red { background: #e5484d; }
+.saved-thumb.tone-blue { background: #3e7bfa; }
+.saved-thumb.tone-green { background: #1f9e6e; }
+.saved-thumb.tone-amber { background: #e8912d; }
+.saved-thumb.tone-grey { background: #7c7a94; }
+.saved-thumb.tone-violet { background: var(--iris); }
+.saved-thumb.is-note {
+  background: color-mix(in srgb, var(--amber) 16%, var(--paper));
+  color: color-mix(in srgb, var(--amber) 70%, var(--text));
+}
+.saved-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.saved-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.saved-text > span {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.saved-text strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-14);
+  font-weight: 650;
+  color: var(--ink);
+}
+.saved-text time {
+  flex: none;
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+.saved-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  transition: padding var(--fast) var(--ease);
+}
+.saved-item:hover .chat-more,
+.saved-item:focus-within .chat-more,
+.saved-item.menu-open .chat-more {
+  opacity: 1;
+  pointer-events: auto;
+}
+.saved-item:hover .saved-text small,
+.saved-item:focus-within .saved-text small,
+.saved-item.menu-open .saved-text small {
+  padding-right: 30px;
+}
+@media (hover: none) {
+  .saved-text small {
+    padding-right: 30px;
+  }
+}
+.saved-grid {
+  list-style: none;
+  margin: 0;
+  padding: 4px 8px;
+}
+.saved-grid .media-cell {
+  width: 100%;
+  cursor: pointer;
+}
+.saved-total {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 22px 14px;
+  border-top: 1px solid var(--line);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+.saved-empty {
+  padding-bottom: 32px;
+}
+.saved-loading {
+  display: grid;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.saved-loading span {
+  height: 58px;
+  border-radius: 16px;
+}
+.saved-uploads {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--paper-2);
+  display: grid;
+  gap: 10px;
+  font-size: var(--fs-13);
+}
+.saved-uploads span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved-uploads progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+  accent-color: var(--iris);
+}
+
+/* Dragging out of Saved: chats to drop on */
+.drop-chats {
+  position: absolute;
+  inset: auto 10px 10px;
+  z-index: 20;
+  padding: 12px;
+  border-radius: 20px;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-3);
+  animation: rise var(--med) var(--ease);
+}
+.drop-chats p {
+  padding: 0 4px 8px;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.drop-chats ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.drop-chats li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--line-strong);
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.drop-chats li > * {
+  pointer-events: none;
+}
+.drop-chats li > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drop-chats li.over {
+  border-color: var(--iris);
+  background: var(--iris-wash);
+  color: var(--iris-text);
+}
+@keyframes rise {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+/* Dragging from a chat: the rail's Saved button is the target */
+.rail-item.drop-hint {
+  color: #fff;
+  box-shadow: inset 0 0 0 1.5px #b9b1ff;
+}
+.rail-item.drop-hint.over {
+  background: var(--iris);
+}
+.rail-item.drop-hint > * {
+  pointer-events: none;
+}
+
+/* One item */
+.saved-view .side-head {
+  padding-left: 12px;
+  justify-content: flex-start;
+}
+.saved-view .side-head h1 {
+  font-size: var(--fs-18);
+}
+.saved-state {
+  margin-left: auto;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+.saved-fields {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 4px 18px 18px;
+}
+.saved-photo {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 140px;
+  max-height: 260px;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--paper-2);
+}
+.saved-photo img {
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}
+.saved-photo .img-loading {
+  width: 100%;
+  height: 180px;
+}
+.saved-video {
+  width: 100%;
+  min-height: 140px;
+  max-height: 260px;
+  border-radius: 18px;
+  background: #000;
+}
+.link-row.saved-link {
+  background: var(--paper-2);
+}
+.saved-fields textarea {
+  line-height: 1.5;
+}
+.saved-source {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--iris-wash);
+  color: var(--iris-text);
+  text-align: left;
+}
+.saved-source strong {
+  display: block;
+  font-size: var(--fs-14);
+  font-weight: 650;
+}
+.saved-source small {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+.saved-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--line);
+}
+.saved-foot .btn {
+  flex: 1;
+  margin-right: 6px;
+}
+.saved-foot .icon-btn.danger:hover {
+  color: var(--danger);
+  background: var(--danger-wash);
+}
+
+/* Bookmark buttons in the info panel */
+.savable {
+  position: relative;
+}
+.savable > .media-cell {
+  width: 100%;
+}
+.savable > .save-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--iris-text);
+  box-shadow: var(--shadow-2);
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+.savable:hover > .save-btn,
+.savable:focus-within > .save-btn {
+  opacity: 1;
+}
+.shared-list .savable:not(.voice-row) > .save-btn {
+  top: 50%;
+  right: 8px;
+  translate: 0 -50%;
+}
+.shared-list .savable:hover .file-dl,
+.shared-list .savable:focus-within .file-dl,
+.shared-list .savable:hover .link-out,
+.shared-list .savable:focus-within .link-out {
+  opacity: 0;
+}
+@media (hover: none) {
+  .savable > .save-btn {
+    opacity: 1;
+  }
+  .shared-list .savable .file-dl,
+  .shared-list .savable .link-out {
+    opacity: 0;
+  }
+}
+
+/* Six sections have to share a phone's width, and a short laptop's height */
+@media (max-width: 767px) {
+  .rail-items li {
+    flex: 1;
+    min-width: 0;
+  }
+  .rail-items .rail-item {
+    width: 100%;
+  }
+}
+@media (min-width: 768px) and (max-height: 720px) {
+  .rail-logo {
+    margin-bottom: 4px;
+  }
+  .rail-items {
+    gap: 2px;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+    padding-top: 8px;
+  }
+  .rail-item {
+    padding: 7px 0 5px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop-chats {
+    animation: none;
+  }
+}

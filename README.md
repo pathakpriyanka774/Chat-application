@@ -20,6 +20,7 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | Search | Conversation list and people search; search inside a chat (runs in the browser, on decrypted messages) with highlighted matches |
 | Groups | Create, rename, describe, set a photo; admins add/remove members and promote/demote; system messages for changes |
 | Chat actions | Hover a chat (or tap ⋮ on touch screens) to pin, mute or delete it. **Delete for me** hides a direct chat and its history for you only, and it comes back, empty, if they write again; in a group it means leaving. **Delete for everyone** removes the chat, messages, keys and files for every member (either person in a direct chat; admins only in a group) |
+| Saved | A private, encrypted place for files, photos, videos, audio, links and notes. Choose Save on any message, use the bookmark in shared media, or drag things in from a chat or your computer. Drag them back onto a chat, or choose Send to chat. Items can have your own note, a collection and a pin, and link back to the original message |
 | Info panel | Profile or group info, shared Media / Files / Links / Voice with counts, members, mute, pin, clear history |
 | Notifications | Minimal in-app toasts, optional sound and desktop notifications, per-chat mute |
 | Appearance | Light, dark or system theme; responsive from phone to ultrawide |
@@ -149,7 +150,7 @@ npm test                                         # uses mongodb://127.0.0.1:2701
 TEST_MONGO_URL=mongodb://host:port npm test      # or another MongoDB
 ```
 
-The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, pagination, uploads and group admin rules. It also checks the encryption: the database holds only ciphertext, plaintext and stale keys are refused, keys rotate when members change, and every signature verifies.
+The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, saved items, pagination, uploads and group admin rules. It also checks the encryption: the database holds only ciphertext, plaintext and stale keys are refused, keys rotate when members change, and every signature verifies.
 
 ## Migrating from the 2023 version
 
@@ -192,10 +193,12 @@ End-to-end encryption hides what you say, not that you said something. The serve
 - reactions, read receipts, pins and edit/delete events
 - whether a message contains a link (this powers the Links tab)
 - profiles: names, usernames, avatars and status (these aren't encrypted)
+- saved items: their type, file size, dates and whether they're pinned (titles, notes, collections and sources are encrypted)
 
 ### Trade-offs to know about
 
 - **A forgotten password means lost messages.** No one, including the server, can reset it. Changing your password while signed in is fine: it re-encrypts your key vault with the new password and keeps the same keys.
+- **Saved copies outlive the chat.** If a chat or message is deleted for everyone, files and text someone put in Saved stay with them. A file is removed from storage once no message or saved item uses it.
 - **Search runs in your browser.** It decrypts the last 2,000 messages of the chat. The server-side search endpoint was removed.
 - **You trust the code the website serves.** This is true of every web-based E2EE app. Someone who controls the Vercel deployment could ship JavaScript that leaks keys. Native apps and code signing reduce this risk but don't eliminate it.
 - **No forward secrecy within an epoch.** If a device's keys are stolen, the attacker can read that device's conversations up to the next key rotation. The Signal protocol's per-message ratchet avoids this, at the cost of much more complex multi-device and group handling.
@@ -250,5 +253,8 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | POST | `/conversations/:id/messages` | Send an encrypted envelope (`e2ee`, public attachment parts, `replyTo`, `threadRoot`); plaintext is refused |
 | PATCH / DELETE | `/messages/:id` | Edit, delete for everyone |
 | POST | `/messages/:id/reactions`, `/messages/:id/pin` | Toggle reaction, toggle pin |
+| GET / POST | `/saved` | My saved items and wrapped key; add an item |
+| PUT | `/saved/key` | Store my wrapped key for Saved (once) |
+| PATCH / DELETE | `/saved/:id` | Edit or pin, delete |
 
 Socket events from the server: `message:new`, `message:updated`, `conversation:new|updated|removed`, `receipt`, `delivered:all`, `typing`, `presence`, `presence:init`, `user:updated`. The client sends `typing` and `read`.

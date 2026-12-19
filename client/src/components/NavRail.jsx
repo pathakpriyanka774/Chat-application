@@ -1,7 +1,9 @@
-import { BookUser, LogOut, MessagesSquare, Moon, Phone, Settings, Sun, Users } from "lucide-react";
+import { Bookmark, BookUser, LogOut, MessagesSquare, Moon, Phone, Settings, Sun, Users } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
+import { useDragging, useDropTarget } from "../lib/drag";
 import { useAuth } from "../store/auth";
 import { useChat } from "../store/chat";
+import { useSaved } from "../store/saved";
 import { useUI } from "../store/ui";
 import { UserAvatar } from "./common/Avatar";
 
@@ -10,6 +12,7 @@ const ITEMS = [
   { id: "contacts", label: "Contacts", icon: BookUser },
   { id: "groups", label: "Groups", icon: Users },
   { id: "calls", label: "Calls", icon: Phone },
+  { id: "saved", label: "Saved", icon: Bookmark },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -36,6 +39,9 @@ export function NavRail() {
   const unread = { chats: useUnread(false), groups: useUnread(true) };
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
 
+  const fromChat = useDragging((s) => s.from === "chat");
+  const { over, dropProps } = useDropTarget({ from: "chat", onItems: (d) => useSaved.getState().saveFromChat(d) });
+
   const go = (id) => {
     setSection(id);
     // On phones the list pane is hidden while a chat is open; go back to it.
@@ -48,7 +54,12 @@ export function NavRail() {
       <ul className="rail-items">
         {ITEMS.map(({ id, label, icon: Icon }) => (
           <li key={id}>
-            <button className="rail-item" aria-current={section === id ? "page" : undefined} onClick={() => go(id)}>
+            <button
+              className={`rail-item ${id === "saved" && fromChat ? (over ? "drop-hint over" : "drop-hint") : ""}`}
+              aria-current={section === id ? "page" : undefined}
+              onClick={() => go(id)}
+              {...(id === "saved" && dropProps)}
+            >
               <span className="rail-icon">
                 <Icon size={21} />
                 {unread[id] > 0 && <span className="rail-badge">{unread[id] > 99 ? "99+" : unread[id]}</span>}

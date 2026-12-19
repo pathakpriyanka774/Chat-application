@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { downloadAttachment } from "../../lib/e2ee";
 import { useUI } from "../../store/ui";
+import { SaveButton } from "../saved/SaveButton";
 import { SecureImage } from "./SecureImage";
 
 export function Lightbox() {
@@ -38,6 +39,7 @@ export function Lightbox() {
     >
       <div className="lightbox-bar">
         <span>{item.name}</span>
+        {item.source && <SaveButton attachment={item} source={item.source} className="icon-btn" size={19} />}
         <button className="icon-btn" onClick={() => downloadAttachment(item).catch(() => {})} aria-label="Download">
           <Download size={19} />
         </button>

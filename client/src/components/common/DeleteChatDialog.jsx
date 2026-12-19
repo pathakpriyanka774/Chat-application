@@ -48,8 +48,8 @@ export function DeleteChatDialog({ conv, onClose }) {
       icon: isGroup ? Users : Trash2,
       label: isGroup ? "Delete group for everyone" : `Delete for me and ${firstName}`,
       hint: isGroup
-        ? `Removes the group, its messages and files for all ${conv.participants.length} members.`
-        : "Removes every message, photo and file for both of you.",
+        ? `Removes the group, its messages and files for all ${conv.participants.length} members, except what they kept in Saved.`
+        : "Removes every message, photo and file for both of you, except what either of you kept in Saved.",
       danger: true,
     },
   ].filter(Boolean);

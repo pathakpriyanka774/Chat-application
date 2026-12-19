@@ -79,7 +79,7 @@ export async function loadMessageDTO(messageId, extra) {
   return toMessageDTO(m, extra);
 }
 
-async function assertAttachmentsExist(attachments) {
+export async function assertAttachmentsExist(attachments) {
   if (attachments.some((a) => !UPLOAD_URL_RE.test(a.url))) throw badRequest("Invalid attachment");
   const names = attachments.map((a) => a.url.slice("/uploads/".length));
   if (!(await filesExist(names))) throw badRequest("Attachment not found — please upload it again");

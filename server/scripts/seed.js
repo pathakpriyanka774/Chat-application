@@ -14,6 +14,7 @@ import { connectDB, disconnectDB } from "../src/config/db.js";
 import { env } from "../src/config/env.js";
 import { Conversation, directKeyFor } from "../src/models/Conversation.js";
 import { ConversationKey } from "../src/models/ConversationKey.js";
+import { SavedItem } from "../src/models/SavedItem.js";
 import { Message } from "../src/models/Message.js";
 import * as e2ee from "../src/shared/e2ee-core.js";
 import { randomFileName, removeAllFiles, saveBuffer } from "../src/services/storage.js";
@@ -222,7 +223,7 @@ const FILES = {
 
 await connectDB();
 if (reset) {
-  await Promise.all([User.deleteMany({}), Conversation.deleteMany({}), Message.deleteMany({}), ConversationKey.deleteMany({}), removeAllFiles()]);
+  await Promise.all([User.deleteMany({}), Conversation.deleteMany({}), Message.deleteMany({}), ConversationKey.deleteMany({}), SavedItem.deleteMany({}), removeAllFiles()]);
   console.log("[seed] cleared users, conversations, chat_messages");
 } else if (await User.estimatedDocumentCount()) {
   if (ifEmpty) {

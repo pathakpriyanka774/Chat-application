@@ -1,13 +1,14 @@
 import { Download, Loader2, Pause, Play } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { useFileUrl } from "../../hooks/useFileUrl";
+import { dragSource } from "../../lib/drag";
 import { downloadAttachment } from "../../lib/e2ee";
 import { fileExt, formatBytes, formatDuration } from "../../lib/format";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 import { SecureImage } from "../common/SecureImage";
 
-const EXT_TONE = { PDF: "red", DOC: "blue", DOCX: "blue", XLS: "green", XLSX: "green", CSV: "green", PPT: "amber", PPTX: "amber", ZIP: "grey", TXT: "grey", FIG: "violet" };
+export const EXT_TONE = { PDF: "red", DOC: "blue", DOCX: "blue", XLS: "green", XLSX: "green", CSV: "green", PPT: "amber", PPTX: "amber", ZIP: "grey", TXT: "grey", FIG: "violet" };
 
 /** Download decrypts the file in the browser first, so it's a button rather than a link. */
 export function FileCard({ a, compact }) {
@@ -40,7 +41,10 @@ function SecureVideo({ a }) {
   return url ? <video className="msg-video" src={url} controls preload="metadata" /> : <span className="msg-video skeleton" aria-label="Loading video" />;
 }
 
-export function ImageGrid({ images }) {
+/** Lets an attachment be dragged to Saved. `source` says which message it's from. */
+const draggable = (a, source) => (source ? dragSource(() => ({ from: "chat", attachments: [a], source })) : {});
+
+export function ImageGrid({ images, source }) {
   const open = useUI((s) => s.openLightbox);
   const shown = images.slice(0, 4);
   const extra = images.length - shown.length;
@@ -51,11 +55,12 @@ export function ImageGrid({ images }) {
         <button
           key={img.url}
           className="img-cell"
-          onClick={() => open(images, i)}
+          onClick={() => open(images.map((x) => ({ ...x, source })), i)}
+          {...draggable(img, source)}
           aria-label={`Open ${img.name || "image"}`}
           style={single && img.width ? { aspectRatio: `${img.width} / ${img.height}` } : undefined}
         >
-          <SecureImage a={img} alt={img.name || ""} decoding="async" width={img.width} height={img.height} />
+          <SecureImage a={img} alt={img.name || ""} decoding="async" draggable={false} width={img.width} height={img.height} />
           {extra > 0 && i === 3 && <span className="img-more">+{extra}</span>}
         </button>
       ))}
@@ -157,19 +162,23 @@ export const VoicePlayer = memo(function VoicePlayer({ a }) {
   );
 });
 
-export function Attachments({ items }) {
+export function Attachments({ items, source }) {
   const images = items.filter((a) => a.kind === "image");
   const others = items.filter((a) => a.kind !== "image");
   return (
     <>
-      {images.length > 0 && <ImageGrid images={images} />}
+      {images.length > 0 && <ImageGrid images={images} source={source} />}
       {others.map((a) =>
         a.kind === "voice" || a.kind === "audio" ? (
-          <VoicePlayer key={a.url} a={a} />
+          <div key={a.url} {...draggable(a, source)}>
+            <VoicePlayer a={a} />
+          </div>
         ) : a.kind === "video" ? (
           <SecureVideo key={a.url} a={a} />
         ) : (
-          <FileCard key={a.url} a={a} />
+          <div key={a.url} {...draggable(a, source)}>
+            <FileCard a={a} />
+          </div>
         )
       )}
     </>

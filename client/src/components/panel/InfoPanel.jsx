@@ -29,11 +29,13 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, uploadFile } from "../../lib/api";
 import { fileUrl, openMessages, safetyNumber } from "../../lib/e2ee";
+import { dragSource } from "../../lib/drag";
 import { formatLastSeen, formatListTime, hostOf, plural } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
 import { useMediaQuery, WIDE } from "../../hooks/useMediaQuery";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
+import { sourceOf, useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
 import { trustOf, useTrust } from "../../store/trust";
 import { useUI } from "../../store/ui";
@@ -43,6 +45,7 @@ import { Confirm } from "../common/Confirm";
 import { DeleteChatDialog } from "../common/DeleteChatDialog";
 import { Menu } from "../common/Popover";
 import { FileCard, VoicePlayer } from "../chat/Attachments";
+import { SaveButton } from "../saved/SaveButton";
 import { PeoplePicker } from "../sidebar/PeoplePicker";
 
 const callsSoon = () => toast.info("Calls are coming soon", "For now, send a voice message with the mic button.");
@@ -181,6 +184,10 @@ function SharedSection({ conv }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conv._id, lastId, conv.clearedAt]);
 
+  // Knowing what's already saved lets the bookmarks show it.
+  useEffect(() => void useSaved.getState().load().catch(() => {}), []);
+  const drag = (attachments, source, text) => dragSource(() => ({ from: "chat", attachments, source, text }));
+
   useEffect(() => {
     if (!data[tab]) load(tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -188,8 +195,8 @@ function SharedSection({ conv }) {
 
   const state = data[tab];
   const images = useMemo(
-    () => (data.image?.items || []).flatMap((m) => m.attachments.filter((a) => a.kind === "image" || a.kind === "video").map((a) => ({ ...a, m }))),
-    [data.image]
+    () => (data.image?.items || []).flatMap((m) => m.attachments.filter((a) => a.kind === "image" || a.kind === "video").map((a) => ({ ...a, source: sourceOf(m, conv._id) }))),
+    [data.image, conv._id]
   );
 
   let body;
@@ -208,25 +215,26 @@ function SharedSection({ conv }) {
     body = (
       <div className="media-grid">
         {images.map((a) =>
-          a.kind === "image" ? (
+          <div key={a.url} className="savable" {...drag([a], a.source)}>
+            {a.kind === "image" ? (
             <button
-              key={a.url}
               className="media-cell"
               onClick={() => open(pictures, pictures.indexOf(a))}
               aria-label={`Open ${a.name || "image"}`}
             >
-              <SecureImage a={a} alt="" decoding="async" />
+              <SecureImage a={a} alt="" decoding="async" draggable={false} />
             </button>
           ) : (
             <button
-              key={a.url}
               className="media-cell video"
               onClick={() => fileUrl(a).then((u) => window.open(u, "_blank", "noopener"))}
               aria-label="Open video"
             >
               <Video size={20} />
             </button>
-          )
+            )}
+            <SaveButton attachment={a} source={a.source} />
+          </div>
         )}
       </div>
     );
@@ -237,8 +245,9 @@ function SharedSection({ conv }) {
           m.attachments
             .filter((a) => a.kind === "file")
             .map((a) => (
-              <li key={a.url}>
+              <li key={a.url} className="savable" {...drag([a], sourceOf(m, conv._id))}>
                 <FileCard a={a} compact />
+                <SaveButton attachment={a} source={sourceOf(m, conv._id)} />
               </li>
             ))
         )}
@@ -249,8 +258,8 @@ function SharedSection({ conv }) {
       <ul className="shared-list">
         {state.items.flatMap((m) =>
           m.links.map((url) => (
-            <li key={m._id + url}>
-              <a className="link-row" href={url} target="_blank" rel="noopener noreferrer nofollow">
+            <li key={m._id + url} className="savable" {...drag([], sourceOf(m, conv._id), url)}>
+              <a className="link-row" draggable={false} href={url} target="_blank" rel="noopener noreferrer nofollow">
                 <span className="link-icon">
                   <Link2 size={17} />
                 </span>
@@ -260,6 +269,7 @@ function SharedSection({ conv }) {
                 </span>
                 <ExternalLink size={15} className="link-out" />
               </a>
+              <SaveButton link={url} source={sourceOf(m, conv._id)} />
             </li>
           ))
         )}
@@ -272,11 +282,12 @@ function SharedSection({ conv }) {
           m.attachments
             .filter((a) => a.kind === "voice" || a.kind === "audio")
             .map((a) => (
-              <li key={a.url} className="voice-row">
+              <li key={a.url} className="voice-row savable" {...drag([a], sourceOf(m, conv._id))}>
                 <small>
                   {m.sender?.displayName}, {formatListTime(m.createdAt)}
                 </small>
                 <VoicePlayer a={a} />
+                <SaveButton attachment={a} source={sourceOf(m, conv._id)} />
               </li>
             ))
         )}

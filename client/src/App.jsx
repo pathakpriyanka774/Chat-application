@@ -4,6 +4,7 @@ import { Toasts } from "./components/common/Toasts";
 import { setUnauthorizedHandler } from "./lib/api";
 import { useAuth } from "./store/auth";
 import { useChat } from "./store/chat";
+import { useSaved } from "./store/saved";
 import { useUI } from "./store/ui";
 
 const AuthPage = lazy(() => import("./pages/AuthPage"));
@@ -49,7 +50,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (status === "guest") useChat.getState().reset();
+    if (status !== "guest") return;
+    useChat.getState().reset();
+    useSaved.getState().reset();
   }, [status]);
 
   if (status === "loading") return <Splash />;

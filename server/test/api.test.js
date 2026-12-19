@@ -49,6 +49,7 @@ function client() {
     post: (p, b, o) => call("POST", p, b, o),
     patch: (p, b) => call("PATCH", p, b),
     del: (p) => call("DELETE", p),
+    request: call,
     get cookie() {
       return cookie;
     },
@@ -654,6 +655,101 @@ describe("deleting chats", () => {
     await erin.del(`/api/conversations/${g._id}?scope=me`);
     await dan.del(`/api/conversations/${g._id}?scope=me`);
     assert.equal(await mongoose.connection.collection("conversations").countDocuments({ _id: new mongoose.Types.ObjectId(g._id) }), 0);
+  });
+});
+
+describe("saved items", () => {
+  const fay = client();
+  const gus = client();
+  let fayUser, gusUser, key;
+  const space = () => `saved:${fay.id}`;
+  const seal = (payload) =>
+    e2ee.encryptMessage({ key, convId: space(), senderId: fay.id, epoch: 1, payload, signKey: fay.identity.keys.sign });
+  const wrap = (c, raw) =>
+    e2ee.wrapConversationKey({ raw, convId: `saved:${c.id}`, epoch: 1, recipientId: c.id, recipientDhPub: c.identity.publicKeys.dh, signKey: c.identity.keys.sign });
+  const upload = async (c) => {
+    const enc = await e2ee.encryptFile(new TextEncoder().encode("file body"));
+    const form = new FormData();
+    form.append("kind", "file");
+    form.append("file", new Blob([enc.data], { type: "application/octet-stream" }), "blob");
+    const { url, size } = (await c.post("/api/uploads", null, { form })).body.attachment;
+    return { url, size, enc };
+  };
+  const status = async (c, url) => (await fetch(baseUrl + url, { headers: { cookie: c.cookie } })).status;
+
+  before(async () => {
+    fayUser = (await fay.register({ username: "fay", email: "fay@test.dev" })).body.user;
+    gusUser = (await gus.register({ username: "gus", email: "gus@test.dev" })).body.user;
+  });
+
+  test("the key is set once, and only its owner can open it", async () => {
+    assert.deepEqual((await fay.get("/api/saved")).body, { key: null, items: [] });
+    const { recipient: _r, ...entry } = await wrap(fay, e2ee.newConversationKey());
+    const first = (await fay.request("PUT", "/api/saved/key", entry)).body.key;
+    const { recipient: _r2, ...other } = await wrap(fay, e2ee.newConversationKey());
+    assert.deepEqual((await fay.request("PUT", "/api/saved/key", other)).body.key, first, "a second tab gets the first key back");
+    key = await e2ee.unwrapConversationKey({ entry: first, convId: space(), epoch: 1, myId: fay.id, myDhKey: fay.identity.keys.dh, myDhPub: fay.identity.publicKeys.dh, creatorSignPub: fay.identity.publicKeys.sign });
+    await assert.rejects(
+      e2ee.unwrapConversationKey({ entry: first, convId: space(), epoch: 1, myId: fay.id, myDhKey: gus.identity.keys.dh, myDhPub: gus.identity.publicKeys.dh, creatorSignPub: fay.identity.publicKeys.sign })
+    );
+    assert.equal(JSON.stringify((await gus.get("/api/users?search=fay")).body).includes(first.ct), false, "not shown to others");
+  });
+
+  test("notes are stored encrypted, pushed to my other tabs, editable and private to me", async () => {
+    const sock = fay.socket();
+    await connected(sock);
+    await new Promise((r) => setTimeout(r, 150));
+    const pushed = once(sock, "saved:changed");
+    const made = await fay.post("/api/saved", { kind: "note", e2ee: await seal({ title: "Wifi", body: "hunter2" }) });
+    assert.equal(made.status, 201);
+    const id = made.body.item._id;
+    assert.equal((await pushed).item._id, id);
+    const raw = JSON.stringify(await mongoose.connection.collection("saved_items").findOne({}));
+    assert.ok(!raw.includes("hunter2") && !raw.includes("Wifi"));
+
+    const edited = await fay.patch(`/api/saved/${id}`, { e2ee: await seal({ title: "Wifi", body: "changed" }), pinned: true });
+    assert.equal(edited.body.item.pinned, true);
+    const { payload, verified } = await e2ee.decryptMessage({ key, convId: space(), senderId: fay.id, e2ee: edited.body.item.e2ee, senderSignPub: fay.identity.publicKeys.sign });
+    assert.deepEqual([payload.body, verified], ["changed", true]);
+
+    assert.deepEqual((await gus.get("/api/saved")).body.items, []);
+    assert.equal((await gus.patch(`/api/saved/${id}`, { pinned: false })).status, 404);
+    assert.equal((await gus.del(`/api/saved/${id}`)).status, 404);
+    assert.equal((await fay.del(`/api/saved/${id}`)).status, 204);
+  });
+
+  test("bad items are refused", async () => {
+    const env = await seal({ title: "x" });
+    assert.equal((await fay.post("/api/saved", { kind: "note", title: "plain" })).status, 400, "plaintext");
+    assert.equal((await fay.post("/api/saved", { kind: "file", e2ee: env })).status, 400, "file without a file");
+    assert.equal((await fay.post("/api/saved", { kind: "note", e2ee: env, file: { url: "/uploads/x.bin" } })).status, 400, "note with a file");
+    assert.equal((await fay.post("/api/saved", { kind: "file", e2ee: env, file: { url: `/uploads/${"0".repeat(32)}.bin` } })).status, 400, "unknown file");
+  });
+
+  test("a file saved from a chat survives the chat being deleted for everyone", async () => {
+    const conv = (await gus.post("/api/conversations/direct", { userId: fayUser._id })).body.conversation._id;
+    const kept = await upload(gus);
+    const dropped = await upload(gus);
+    for (const f of [kept, dropped]) {
+      const r = await gus.post(`/api/conversations/${conv}/messages`, { e2ee: await gus.seal(conv, { t: "" }), attachments: [{ kind: "file", url: f.url, size: f.size }] });
+      assert.equal(r.status, 201);
+    }
+    const item = (await fay.post("/api/saved", { kind: "file", file: { url: kept.url, size: kept.size }, e2ee: await seal({ title: "brief.pdf" }) })).body.item;
+    assert.equal((await gus.del(`/api/conversations/${conv}?scope=everyone`)).status, 204);
+    assert.equal(await status(fay, dropped.url), 404);
+    assert.equal(await status(fay, kept.url), 200, "still in Saved");
+    assert.equal((await fay.del(`/api/saved/${item._id}`)).status, 204);
+    assert.equal(await status(fay, kept.url), 404, "gone once nothing uses it");
+  });
+
+  test("deleting a saved file keeps it in chats it was sent to", async () => {
+    const conv = (await fay.post("/api/conversations/direct", { userId: gusUser._id })).body.conversation._id;
+    const f = await upload(fay);
+    const item = (await fay.post("/api/saved", { kind: "file", file: { url: f.url, size: f.size }, e2ee: await seal({ title: "cv.pdf" }) })).body.item;
+    const r = await fay.post(`/api/conversations/${conv}/messages`, { e2ee: await fay.seal(conv, { t: "" }), attachments: [{ kind: "file", url: f.url, size: f.size }] });
+    assert.equal(r.status, 201);
+    assert.equal((await fay.del(`/api/saved/${item._id}`)).status, 204);
+    assert.equal(await status(gus, f.url), 200);
   });
 });
 

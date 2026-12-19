@@ -13,7 +13,7 @@ import {
   loadConversationForMember,
 } from "../services/chat.service.js";
 import { MESSAGE_POPULATE, toMessageDTO } from "../services/serialize.js";
-import { removeFile } from "../services/storage.js";
+import { removeUnusedFiles } from "../services/files.js";
 import { emitToUser, joinConversation, leaveConversation } from "../socket/index.js";
 import { badRequest, forbidden, isObjectId, notFound } from "../utils/http.js";
 
@@ -192,12 +192,11 @@ async function destroyConversation(conv, memberIds, event) {
   const withFiles = await Message.find({ conversation: conv._id, "attachments.0": { $exists: true } }, { "attachments.url": 1 }).lean();
   const urls = withFiles.flatMap((m) => m.attachments.map((a) => a.url));
   if (conv.avatar) urls.push(conv.avatar);
-  const fileNames = urls.filter((u) => UPLOAD_URL_RE.test(u)).map((u) => u.slice("/uploads/".length));
 
   // The conversation goes first, so nothing new can be posted while the rest is removed.
   await Conversation.deleteOne({ _id: conv._id });
   await Promise.all([Message.deleteMany({ conversation: conv._id }), ConversationKey.deleteMany({ conversation: conv._id })]);
-  await Promise.all(fileNames.map((name) => removeFile(name).catch((err) => console.warn("[delete] file", name, err.message))));
+  await removeUnusedFiles(urls); // files someone kept in Saved, or sent to another chat, stay
 
   for (const u of memberIds) emitToUser(u, "conversation:removed", { conversationId: id, ...event });
   leaveConversation(memberIds, id);

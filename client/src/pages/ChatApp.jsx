@@ -10,6 +10,7 @@ import { CallsPanel } from "../components/sidebar/CallsPanel";
 import { ChatList } from "../components/sidebar/ChatList";
 import { ContactsPanel } from "../components/sidebar/ContactsPanel";
 import { ProfilePanel } from "../components/sidebar/ProfilePanel";
+import { SavedPanel } from "../components/saved/SavedPanel";
 import { SettingsPanel } from "../components/sidebar/SettingsPanel";
 import { useMediaQuery, WIDE } from "../hooks/useMediaQuery";
 import { useRealtime } from "../hooks/useRealtime";
@@ -19,12 +20,14 @@ import { useUI } from "../store/ui";
 import "../styles/app.css";
 import "../styles/chat.css";
 import "../styles/panel.css";
+import "../styles/saved.css";
 
 const SECTIONS = {
   chats: () => <ChatList />,
   groups: () => <ChatList groupsOnly />,
   contacts: () => <ContactsPanel />,
   calls: () => <CallsPanel />,
+  saved: () => <SavedPanel />,
   settings: () => <SettingsPanel />,
   profile: () => <ProfilePanel />,
 };

@@ -32,6 +32,8 @@ const userSchema = new mongoose.Schema(
     kdf: { salt: String, iterations: Number },
     publicKeys: { dh: String, sign: String },
     keyVault: { iv: String, ct: String },
+    // Key to the user's "Saved" space, encrypted to their own public key.
+    savedKey: { epk: String, iv: String, ct: String, sig: String },
   },
   { timestamps: true }
 );

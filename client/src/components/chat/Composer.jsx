@@ -8,13 +8,16 @@ import { emit } from "../../lib/socket";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder";
 import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
+import { isFileItem, itemAttachment, itemText, useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 import { EmojiPicker } from "../common/EmojiPicker";
 import { Popover } from "../common/Popover";
+import { SecureImage } from "../common/SecureImage";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const MAX_FILES = 10;
+const MAX_TEXT = 5000;
 const MAX_VOICE_SECONDS = 300;
 const TYPING_IDLE = 2500;
 
@@ -105,6 +108,29 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
     input.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Items sent here from Saved: files are already uploaded, notes and links become text.
+  const waiting = useSaved((s) => (threadRoot ? null : s.outbox[convId]));
+  useEffect(() => {
+    if (!waiting) return;
+    const items = useSaved.getState().takeOutbox(convId);
+    if (!items.length) return;
+    if (useChat.getState().composer[composerKey]?.editing) {
+      setText("");
+      useChat.getState().clearComposer(composerKey);
+    }
+    const room = MAX_FILES - filesRef.current.length;
+    const saved = items.filter(isFileItem);
+    if (saved.length > room) toast.error(`You can attach up to ${MAX_FILES} files per message`);
+    const entries = saved.slice(0, Math.max(0, room)).map((i) => {
+      const a = itemAttachment(i);
+      return { id: ++seq, name: a.name, size: a.size, image: a.kind === "image", saved: true, preview: null, progress: 1, status: "done", attachment: a, ctrl: new AbortController() };
+    });
+    if (entries.length) setFiles((current) => [...current, ...entries]);
+    const texts = items.filter((i) => !isFileItem(i)).map(itemText);
+    if (texts.length) setText((t) => [t, ...texts].filter(Boolean).join("\n").slice(0, MAX_TEXT));
+    input.current?.focus();
+  }, [waiting, convId, composerKey]);
 
   async function upload(entry) {
     const update = (patch) => setFiles((fs) => fs.map((f) => (f.id === entry.id ? { ...f, ...patch } : f)));
@@ -236,7 +262,7 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
         <ul className="tray" aria-label="Attachments">
           {files.map((f) => (
             <li key={f.id} className={`tray-item ${f.status}`}>
-              {f.image ? <img src={f.preview} alt="" /> : <span className="file-ext tone-violet">{fileExt(f.name)}</span>}
+              {f.image ? f.saved ? <SecureImage a={f.attachment} alt="" /> : <img src={f.preview} alt="" /> : <span className="file-ext tone-violet">{fileExt(f.name)}</span>}
               {!f.image && (
                 <span className="tray-info">
                   <strong>{f.name}</strong>
@@ -296,7 +322,7 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
                   addFiles(pasted);
                 }
               }}
-              maxLength={5000}
+              maxLength={MAX_TEXT}
             />
             <button className="icon-btn" onClick={(e) => setEmojiAnchor(emojiAnchor ? null : e.currentTarget)} aria-label="Insert emoji" title="Emoji">
               <Smile size={19} />

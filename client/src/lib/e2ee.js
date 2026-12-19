@@ -313,6 +313,46 @@ export async function downloadAttachment(a) {
   link.remove();
 }
 
+/* -------------------------------------------------------- saved items */
+
+// My private "Saved" space is encrypted like a conversation whose only member is me: one
+// random key, wrapped for my own public key and signed by me. A new password doesn't change it.
+const savedSpace = () => `saved:${me.id}`;
+const SAVED_EPOCH = 1;
+
+export async function createSavedKey() {
+  const { recipient: _self, ...entry } = await core.wrapConversationKey({
+    raw: core.newConversationKey(),
+    convId: savedSpace(),
+    epoch: SAVED_EPOCH,
+    recipientId: me.id,
+    recipientDhPub: me.publicKeys.dh,
+    signKey: me.keys.sign,
+  });
+  return entry;
+}
+
+export const openSavedKey = (entry) =>
+  core.unwrapConversationKey({
+    entry,
+    convId: savedSpace(),
+    epoch: SAVED_EPOCH,
+    myId: me.id,
+    myDhKey: me.keys.dh,
+    myDhPub: me.publicKeys.dh,
+    creatorSignPub: me.publicKeys.sign,
+  });
+
+export const sealSaved = (key, payload) =>
+  core.encryptMessage({ key, convId: savedSpace(), senderId: me.id, epoch: SAVED_EPOCH, payload, signKey: me.keys.sign });
+
+/** Throws if the item wasn't written by me or was altered. */
+export async function openSaved(key, e2ee) {
+  const { payload, verified } = await core.decryptMessage({ key, convId: savedSpace(), senderId: me.id, e2ee, senderSignPub: me.publicKeys.sign });
+  if (!verified) throw new Error("This item's signature is invalid");
+  return payload;
+}
+
 /* -------------------------------------------------------- verification */
 
 export function safetyNumber(other) {

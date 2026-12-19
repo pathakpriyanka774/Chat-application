@@ -6,6 +6,7 @@ import { connectSocket } from "../lib/socket";
 import { playSound } from "../lib/sound";
 import { useAuth } from "../store/auth";
 import { conversationTitle, useChat } from "../store/chat";
+import { useSaved } from "../store/saved";
 import { toast } from "../store/toast";
 import { useUI } from "../store/ui";
 
@@ -59,7 +60,10 @@ export function useRealtime() {
 
     const handlers = {
       connect: () => {
-        if (connectedBefore) chat().resync().catch(() => {});
+        if (connectedBefore) {
+          chat().resync().catch(() => {});
+          useSaved.getState().refresh();
+        }
         connectedBefore = true;
       },
       connect_error: (err) => {
@@ -90,6 +94,7 @@ export function useRealtime() {
       typing: (t) => chat().setTyping(t),
       presence: (p) => chat().setPresence(p),
       "presence:init": ({ online }) => chat().initPresence(online),
+      "saved:changed": (e) => useSaved.getState().applyRemote(e),
       "user:updated": (u) => chat().userUpdated(u),
     };
     const attach = (attempt = 0) =>

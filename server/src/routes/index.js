@@ -4,6 +4,7 @@ import * as auth from "../controllers/auth.controller.js";
 import * as keys from "../controllers/keys.controller.js";
 import * as conversations from "../controllers/conversation.controller.js";
 import * as messages from "../controllers/message.controller.js";
+import * as saved from "../controllers/saved.controller.js";
 import { uploadFile } from "../controllers/upload.controller.js";
 import * as users from "../controllers/user.controller.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -54,6 +55,12 @@ router.patch("/conversations/:id/members/:userId", validate(conversations.roleSc
 router.get("/conversations/:id/media/summary", conversations.mediaSummary);
 router.get("/conversations/:id/media", validate(conversations.mediaSchema, "query"), conversations.media);
 router.get("/conversations/:id/pins", conversations.pins);
+
+router.get("/saved", saved.list);
+router.put("/saved/key", validate(saved.keySchema), saved.putKey);
+router.post("/saved", writeLimiter, validate(saved.createSchema), saved.create);
+router.patch("/saved/:id", writeLimiter, validate(saved.updateSchema), saved.update);
+router.delete("/saved/:id", saved.remove);
 
 router.get("/keys", keys.mine);
 router.get("/conversations/:id/keys", validate(keys.keysQuerySchema, "query"), keys.forConversation);

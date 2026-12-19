@@ -1,9 +1,10 @@
-import { Ban, Copy, Ellipsis, Lock, MessageSquareReply, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, ShieldAlert, Smile, Trash2, X } from "lucide-react";
+import { Ban, Bookmark, Copy, Ellipsis, Lock, MessageSquareReply, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, ShieldAlert, Smile, Trash2, X } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { formatRelative, formatTime } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
 import { isEmojiOnly, linkify } from "../../lib/text";
 import { useChat } from "../../store/chat";
+import { sourceOf, useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 import { UserAvatar } from "../common/Avatar";
@@ -122,6 +123,11 @@ export const MessageBubble = memo(function MessageBubble({
           .then((on) => toast.success(on ? "Message pinned" : "Message unpinned"))
           .catch((e) => toast.error("Couldn't change the pin", e.message)),
     },
+    !emojiOnly && {
+      icon: Bookmark,
+      label: "Save",
+      onClick: () => useSaved.getState().saveFromChat({ attachments: m.attachments, text: m.text, source: sourceOf(m, convId) }),
+    },
     m.text && {
       icon: Copy,
       label: "Copy text",
@@ -169,7 +175,7 @@ export const MessageBubble = memo(function MessageBubble({
             ) : (
               <>
                 {m.replyTo && <ReplyQuote reply={m.replyTo} me={me} onJump={jump} />}
-                {m.attachments.length > 0 && <Attachments items={m.attachments} />}
+                {m.attachments.length > 0 && <Attachments items={m.attachments} source={interactive ? sourceOf(m, convId) : null} />}
                 {emojiOnly ? (
                   <p className="msg-text">
                     {m.text}

@@ -1,10 +1,12 @@
 import { ArrowLeft, Info, Phone, Pin, Search, ShieldAlert, Upload, Video } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { dragPayload, endDrag } from "../../lib/drag";
 import { formatLastSeen } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
+import { useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
 import { trustOf, useTrust } from "../../store/trust";
 import { useUI } from "../../store/ui";
@@ -96,9 +98,12 @@ export function Conversation({ id }) {
   const peer = useMemo(() => peerOf(conv, me), [conv, me]);
   const callsSoon = () => toast.info("Calls are coming soon", "For now, send a voice message with the mic button.");
 
+  // Files from the computer, or items from Saved.
+  const droppable = (e) => (dragPayload() ? dragPayload().from === "saved" : [...e.dataTransfer.types].includes("Files"));
   const dragProps = {
     onDragEnter: (e) => {
-      if (![...e.dataTransfer.types].includes("Files")) return;
+      if (!droppable(e)) return;
+      e.preventDefault();
       dragDepth.current++;
       setDragging(true);
     },
@@ -106,12 +111,15 @@ export function Conversation({ id }) {
       dragDepth.current = Math.max(0, dragDepth.current - 1);
       if (!dragDepth.current) setDragging(false);
     },
-    onDragOver: (e) => [...e.dataTransfer.types].includes("Files") && e.preventDefault(),
+    onDragOver: (e) => droppable(e) && e.preventDefault(),
     onDrop: (e) => {
       e.preventDefault();
       dragDepth.current = 0;
       setDragging(false);
-      composer.current?.addFiles(e.dataTransfer.files);
+      const saved = dragPayload();
+      if (saved?.from === "saved") useSaved.getState().queueForChat(id, saved.items);
+      else if (!saved) composer.current?.addFiles(e.dataTransfer.files);
+      endDrag();
     },
   };
 
@@ -150,8 +158,8 @@ export function Conversation({ id }) {
       {dragging && (
         <div className="drop-zone" aria-hidden="true">
           <Upload size={28} />
-          <strong>Drop files to attach</strong>
-          <span>Images, PDFs, documents and audio up to 25 MB</span>
+          <strong>{dragPayload() ? "Drop to add it to your message" : "Drop files to attach"}</strong>
+          <span>{dragPayload() ? "You can still edit before sending" : "Images, PDFs, documents and audio up to 25 MB"}</span>
         </div>
       )}
     </section>
