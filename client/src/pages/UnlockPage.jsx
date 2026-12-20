@@ -49,7 +49,10 @@ export default function UnlockPage() {
                 className="input"
                 type={show ? "text" : "password"}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  setError("");
+                }}
                 autoComplete="current-password"
                 autoFocus
                 aria-invalid={Boolean(error)}

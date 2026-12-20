@@ -67,6 +67,7 @@ export default function AuthPage({ mode }) {
   const set = (k) => (e) => {
     setValues((v) => ({ ...v, [k]: e.target.value }));
     if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }));
+    setFormError("");
   };
 
   async function submit(e) {

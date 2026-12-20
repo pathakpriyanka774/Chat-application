@@ -73,8 +73,9 @@ export default function App() {
     <BrowserRouter>
       <Suspense fallback={<Splash />}>
         <Routes>
-          <Route path="/login" element={authed ? <Navigate to="/" replace /> : <AuthPage mode="login" />} />
-          <Route path="/register" element={authed ? <Navigate to="/" replace /> : <AuthPage mode="register" />} />
+          {/* The keys give each page its own form: nothing typed or reported on one shows up on the other. */}
+          <Route path="/login" element={authed ? <Navigate to="/" replace /> : <AuthPage key="login" mode="login" />} />
+          <Route path="/register" element={authed ? <Navigate to="/" replace /> : <AuthPage key="register" mode="register" />} />
           <Route path="/" element={app} />
           <Route path="/c/:conversationId" element={app} />
           <Route path="*" element={<Navigate to="/" replace />} />
