@@ -1,0 +1,529 @@
+/* ================= Notepad ================= */
+
+/* Beside the chat. With less room it takes the sidebar's place; on phones it fills the screen. */
+@media (min-width: 1360px) {
+  .shell[data-panel="pad"] {
+    grid-template-columns: var(--rail-w) var(--list-w) minmax(0, 1fr) clamp(420px, 35vw, 680px);
+  }
+}
+@media (min-width: 768px) and (max-width: 1359px) {
+  .shell[data-panel="pad"] {
+    grid-template-columns: var(--rail-w) minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+  .shell[data-panel="pad"] .list-pane {
+    display: none;
+  }
+  .shell[data-panel="pad"] .side-pane {
+    position: relative;
+    inset: auto;
+    width: auto;
+    z-index: auto;
+    box-shadow: var(--shadow-2);
+    animation: none;
+  }
+}
+@media (min-width: 768px) {
+  .shell[data-panel="pad"][data-full="true"] .chat-pane {
+    display: none;
+  }
+  .shell[data-panel="pad"][data-full="true"] .side-pane {
+    grid-column: span 2;
+  }
+}
+
+.pad {
+  position: relative;
+}
+.pad-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 10px 8px;
+}
+.pad-title {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-18);
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+input.pad-title:hover {
+  background: var(--paper-2);
+}
+input.pad-title:focus {
+  background: var(--paper-2);
+  outline: 2px solid var(--iris);
+  outline-offset: -2px;
+}
+.pad-title::placeholder {
+  color: var(--text-3);
+}
+.pad-here {
+  list-style: none;
+  display: flex;
+  margin: 0 6px 0 4px;
+  padding: 0;
+}
+.pad-here li {
+  margin-left: -7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+.pad-here .more {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  background: var(--paper-3);
+  font-size: 11px;
+  font-weight: 700;
+}
+.pad-live {
+  color: var(--iris-text);
+  background: var(--iris-wash);
+}
+
+.pad-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 0 12px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.pad-tools .segmented {
+  flex: none;
+}
+.pad-tools .segmented button {
+  padding: 0 12px;
+}
+.pad-status {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  text-align: right;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pad-status.is-offline,
+.pad-status.is-full {
+  color: var(--danger);
+}
+.pad-tools.is-view {
+  gap: 10px;
+  padding: 0 14px 10px 20px;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+.pad-tools.is-view svg {
+  flex: none;
+}
+.pad-tools.is-view span {
+  flex: 1;
+}
+
+/* The page */
+.pad-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 12px 6px;
+  /* The page is sized to fit this box, so a scrollbar must never change the box: with the
+     space always reserved, showing one can't resize the page and make it flicker. */
+  overflow: hidden auto;
+  scrollbar-gutter: stable both-edges;
+  background: var(--paper-2);
+}
+.pad-loading {
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+.pad-frame {
+  margin-inline: auto;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--sheet);
+  box-shadow: var(--shadow-1);
+  --sheet: #fff;
+  --rule: rgba(91, 76, 240, 0.1);
+}
+[data-theme="dark"] .pad-frame {
+  --sheet: #1b1a31;
+  --rule: rgba(167, 157, 255, 0.1);
+}
+.pad-sheet {
+  position: relative;
+  transform-origin: 0 0;
+  background-image: linear-gradient(transparent 26px, var(--rule) 26px, var(--rule) 27px, transparent 27px);
+  background-size: 100% 30px;
+}
+.pad-text {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  margin: 0;
+  padding: 20px 28px 0;
+  border: 0;
+  background: none;
+  font-family: var(--font);
+  font-size: 16px;
+  font-weight: 450;
+  line-height: 30px;
+  letter-spacing: 0;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 4;
+  box-sizing: border-box;
+}
+.pad-mirror {
+  visibility: hidden;
+  pointer-events: none;
+}
+.pad-input {
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  border-radius: 0;
+  appearance: none;
+}
+.pad-input::placeholder {
+  color: var(--text-3);
+}
+.pad-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pad-ink.is-active {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+.pad-ink.tool-eraser {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='8' fill='%23fff' fill-opacity='.7' stroke='%235b4cf0' stroke-width='1.5'/%3E%3C/svg%3E") 10 10, cell;
+}
+.pad-caret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--who);
+  pointer-events: none;
+}
+.pad-caret i {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  padding: 1px 6px 2px;
+  border-radius: 7px 7px 7px 2px;
+  background: var(--who);
+  color: #fff;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 650;
+  line-height: 15px;
+  white-space: nowrap;
+}
+.pad-caret i.below {
+  top: 100%;
+  bottom: auto;
+  border-radius: 2px 7px 7px 7px;
+}
+
+/* Tools for the current way of writing */
+.pad-dock {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.pad-dock hr {
+  width: 1px;
+  height: 22px;
+  margin: 0 5px;
+  border: 0;
+  background: var(--line-strong);
+}
+.pad-swatch,
+.pad-width {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 36px;
+  border-radius: 10px;
+}
+.pad-swatch::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink-color);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+.pad-swatch[aria-pressed="true"]::before {
+  outline-color: var(--ink-color);
+}
+.pad-width i {
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.pad-width[aria-pressed="true"] {
+  background: var(--iris-wash);
+}
+.pad-width[aria-pressed="true"] i {
+  background: var(--iris-text);
+}
+.pad-swatch:focus-visible,
+.pad-width:focus-visible {
+  outline: 2px solid var(--iris);
+  outline-offset: -2px;
+}
+.pad-dock.is-voice {
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding-inline: 16px;
+}
+.pad-dock .mic.is-on {
+  background: var(--danger);
+  color: #fff;
+  animation: pad-listen 1.6s ease-out infinite;
+}
+@keyframes pad-listen {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+.pad-heard {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-14);
+  color: var(--text-2);
+  max-height: 3em;
+  overflow: hidden;
+}
+.pad-dock select {
+  height: 36px;
+  max-width: 150px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--paper);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-13);
+}
+
+/* Sharing */
+.pad-share {
+  width: min(340px, calc(100vw - 16px));
+  padding: 8px;
+}
+.menu .pad-share-row,
+.pad-share-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+}
+.pad-share-row > span:not(.pad-can, .avatar) {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.pad-share-row strong {
+  font-size: var(--fs-14);
+  font-weight: 650;
+}
+.pad-share-row small {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+.pad-can {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+.menu .pad-share-row .switch {
+  width: 40px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--r-pill);
+  background: var(--paper-3);
+}
+.menu .pad-share-row .switch[aria-checked="true"] {
+  background: var(--iris);
+}
+.pad-people {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 0;
+  max-height: 280px;
+  border-top: 1px solid var(--line);
+}
+
+/* List */
+.pad-rows {
+  list-style: none;
+  margin: 14px -8px 0;
+  padding: 0;
+}
+.pad-rows button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 8px;
+  border-radius: 16px;
+  text-align: left;
+  transition: background var(--fast) var(--ease);
+}
+.pad-rows button:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+.pad-rows button > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.pad-rows strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-14);
+  font-weight: 650;
+  color: var(--ink);
+}
+.pad-rows small {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+.pad-rows svg {
+  flex: none;
+  color: var(--text-3);
+}
+.pad-chip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--paper-2);
+}
+.pad-chip.is-shared {
+  background: var(--iris-wash);
+}
+.pad-chip.is-shared svg {
+  color: var(--iris-text);
+}
+.pad-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--iris);
+}
+.pad-button {
+  position: relative;
+}
+.pad-button .pad-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+/* "… is showing a notepad" above the messages */
+.pad-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px 9px 20px;
+  background: var(--iris-wash);
+  color: var(--iris-text);
+}
+.pad-banner > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.pad-banner strong {
+  font-size: var(--fs-14);
+  font-weight: 650;
+}
+.pad-banner small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+@media (max-width: 767px) {
+  .pad-head {
+    padding-inline: 6px;
+  }
+  .pad-tools {
+    padding-inline: 10px;
+  }
+  .pad-tools .segmented button {
+    padding: 0 10px;
+  }
+  /* No room for "Saved": only say it when something is wrong. */
+  .pad-status {
+    font-size: var(--fs-12);
+    line-height: 1.25;
+    white-space: normal;
+  }
+  .pad-status.is-saved,
+  .pad-status.is-saving {
+    visibility: hidden;
+  }
+  .pad-dock:not(.is-voice) {
+    gap: 0;
+    padding-inline: 8px;
+  }
+  .pad-dock .icon-btn {
+    width: 36px;
+  }
+  .pad-dock hr {
+    margin: 0 3px;
+  }
+  .pad-swatch,
+  .pad-width {
+    width: 25px;
+  }
+  .pad-here li:nth-child(n + 2) {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pad-dock .mic.is-on {
+    animation: none;
+  }
+}

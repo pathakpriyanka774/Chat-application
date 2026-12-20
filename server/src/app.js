@@ -31,8 +31,10 @@ export function createApp() {
   );
   if (env.clientOrigins.length) app.use(cors({ origin: env.clientOrigins, credentials: true, maxAge: 7200 }));
   app.use(compression());
-  app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
+  // Notepad pages can be large; everything else is small. Only signed-in users may send them.
+  app.use("/api/pads", requireAuth, express.json({ limit: "3200kb" }));
+  app.use(express.json({ limit: "100kb" }));
 
   app.use("/api", routes);
 

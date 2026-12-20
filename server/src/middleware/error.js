@@ -31,6 +31,9 @@ export function errorHandler(err, req, res, _next) {
   if (err?.type === "entity.parse.failed") {
     return res.status(400).json({ message: "Malformed JSON body" });
   }
+  if (err?.type === "entity.too.large") {
+    return res.status(413).json({ message: "That's too large to save at once" });
+  }
   console.error("[error]", req.method, req.originalUrl, err);
   res.status(500).json({ message: "Something went wrong" });
 }

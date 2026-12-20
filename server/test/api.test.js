@@ -658,6 +658,124 @@ describe("deleting chats", () => {
   });
 });
 
+describe("notepads", () => {
+  let a, b, outsider, convId, pad, key;
+  const REF = "test-notepad-ref";
+  const space = `pad:${REF}`;
+  const seal = (who, payload) => e2ee.encryptMessage({ key, convId: space, senderId: who.id, epoch: 1, payload, signKey: who.identity.keys.sign });
+  const wrap = (raw, to) =>
+    e2ee.wrapConversationKey({ raw, convId: space, epoch: 1, recipientId: to.id, recipientDhPub: to.identity.publicKeys.dh, signKey: a.identity.keys.sign });
+  const write = async (who, u) => who.post(`/api/pads/${pad._id}/updates`, { e2ee: await seal(who, { k: "u", u }) });
+  const next = (s, event) => new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`no ${event}`)), 4000);
+    s.once(event, (p) => (clearTimeout(t), resolve(p)));
+  });
+  const silent = (s, event, ms = 250) => new Promise((resolve, reject) => {
+    const fail = () => reject(new Error(`unexpected ${event}`));
+    s.once(event, fail);
+    setTimeout(() => (s.off(event, fail), resolve()), ms);
+  });
+  const join = (s) => s.timeout(3000).emitWithAck("pad:join", { padId: pad._id });
+  let raw, sa, sb;
+
+  before(async () => {
+    [a, b, outsider] = [client(), client(), client()];
+    await Promise.all([a, b, outsider].map((c, i) => c.register({ username: `padder${i}`, email: `padder${i}@test.dev` })));
+    convId = (await a.post("/api/conversations/direct", { userId: b.id })).body.conversation._id;
+    raw = e2ee.newConversationKey();
+    key = await e2ee.importConversationKey(raw);
+    [sa, sb] = [a.socket(), b.socket()];
+    await Promise.all([next(sa, "presence:init"), next(sb, "presence:init")]);
+  });
+
+  test("a new notepad is private to its owner", async () => {
+    const hush = silent(sb, "pad:changed");
+    const r = await a.post(`/api/conversations/${convId}/pads`, { ref: REF, head: await seal(a, { k: "head", title: "Plan" }), key: await wrap(raw, a) });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    pad = r.body.pad;
+    await hush;
+    assert.equal((await b.get(`/api/conversations/${convId}/pads`)).body.pads.length, 0);
+    assert.equal((await b.get(`/api/pads/${pad._id}`)).status, 404);
+    assert.equal((await join(sb)).ok, false);
+    assert.equal((await write(b, "x")).status, 404);
+    assert.equal((await outsider.get(`/api/conversations/${convId}/pads`)).status, 404);
+  });
+
+  test("sharing shows it to the other person live, read-only", async () => {
+    const shown = next(sb, "pad:changed");
+    const r = await a.patch(`/api/pads/${pad._id}`, { shared: true, keys: [await wrap(raw, b)] });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const { pad: theirs } = await shown;
+    const opened = await e2ee.unwrapConversationKey({
+      entry: theirs.key, convId: space, epoch: 1, myId: b.id, myDhKey: b.identity.keys.dh, myDhPub: b.identity.publicKeys.dh, creatorSignPub: theirs.owner.publicKeys.sign,
+    });
+    assert.equal((await join(sb)).ok, true);
+    const live = next(sb, "pad:update");
+    assert.equal((await write(a, "first")).status, 201);
+    const got = await live;
+    const { payload, verified } = await e2ee.decryptMessage({ key: opened, convId: space, senderId: got.by, e2ee: got.e2ee, senderSignPub: a.identity.publicKeys.sign });
+    assert.equal(payload.u, "first");
+    assert.ok(verified);
+    assert.equal((await write(b, "nope")).status, 403);
+    assert.equal((await b.patch(`/api/pads/${pad._id}`, { editors: [b.id] })).status, 403);
+    assert.equal((await b.del(`/api/pads/${pad._id}`)).status, 403);
+    assert.equal((await b.post(`/api/pads/${pad._id}/merge`, { upTo: 1, e2ee: await seal(b, {}) })).status, 403);
+  });
+
+  test("a viewer can ask, and be allowed, to edit", async () => {
+    const asked = next(sa, "pad:ask");
+    assert.equal((await b.post(`/api/pads/${pad._id}/ask`)).status, 204);
+    assert.equal((await asked).user._id, b.id);
+    await a.patch(`/api/pads/${pad._id}`, { editors: [b.id, outsider.id] });
+    const { pad: now } = (await a.get(`/api/pads/${pad._id}`)).body;
+    assert.deepEqual(now.editors, [b.id]); // only members of the chat
+    await join(sa);
+    const live = next(sa, "pad:update");
+    assert.equal((await write(b, "second")).status, 201);
+    assert.equal((await live).by, b.id);
+  });
+
+  test("simultaneous changes are all kept, in order, and can be merged", async () => {
+    const r = await Promise.all(Array.from({ length: 10 }, (_, i) => write(i % 2 ? a : b, `p${i}`)));
+    assert.ok(r.every((x) => x.status === 201));
+    assert.equal(new Set(r.map((x) => x.body.seq)).size, 10);
+    const page = (await b.get(`/api/pads/${pad._id}`)).body;
+    assert.deepEqual(page.updates.map((u) => u.seq), Array.from({ length: 12 }, (_, i) => i + 1));
+    assert.equal(page.authors[b.id], b.identity.publicKeys.sign);
+    assert.equal((await a.post(`/api/pads/${pad._id}/merge`, { upTo: 10, e2ee: await seal(a, { k: "u", u: "all" }) })).status, 204);
+    // Someone who was slower merges an older stretch: nothing may be lost.
+    assert.equal((await b.post(`/api/pads/${pad._id}/merge`, { upTo: 6, e2ee: await seal(b, { k: "u", u: "old" }) })).status, 204);
+    const after = (await b.get(`/api/pads/${pad._id}`)).body.updates;
+    assert.deepEqual(after.map((u) => [u.seq, u.merged]), [[10, true], [11, false], [12, false]]);
+    assert.equal((await e2ee.decryptMessage({ key, convId: space, senderId: a.id, e2ee: after[0].e2ee })).payload.u, "all");
+  });
+
+  test("live strokes are passed on, and large pages are accepted", async () => {
+    const got = next(sb, "pad:presence");
+    sa.emit("pad:presence", { padId: pad._id, e2ee: await seal(a, { k: "p" }) });
+    assert.equal((await got).by, a.id);
+    assert.equal((await write(a, "x".repeat(400_000))).status, 201);
+    assert.equal((await write(a, "x".repeat(3_000_000))).status, 413);
+  });
+
+  test("stopping sharing closes it for others", async () => {
+    const gone = next(sb, "pad:removed");
+    await a.patch(`/api/pads/${pad._id}`, { shared: false });
+    assert.equal((await gone).reason, "unshared");
+    const hush = silent(sb, "pad:update");
+    assert.equal((await write(a, "private again")).status, 201);
+    await hush;
+    assert.equal((await b.get(`/api/pads/${pad._id}`)).status, 404);
+    assert.equal((await write(b, "still?")).status, 404);
+  });
+
+  test("notepads go with the chat", async () => {
+    assert.equal((await a.del(`/api/conversations/${convId}?scope=everyone`)).status, 204);
+    assert.equal(await mongoose.connection.collection("pads").countDocuments({ ref: REF }), 0);
+    assert.equal(await mongoose.connection.collection("pad_updates").countDocuments({ _id: { $regex: `^${pad._id}:` } }), 0);
+  });
+});
+
 describe("saved items", () => {
   const fay = client();
   const gus = client();

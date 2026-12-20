@@ -365,7 +365,7 @@ export function SavedPanel() {
             link && { icon: ExternalLink, label: "Open link", onClick: () => window.open(link, "_blank", "noopener,noreferrer") },
             !m.locked && !isFileItem(m) && { icon: Copy, label: "Copy", onClick: () => navigator.clipboard?.writeText(itemText(m)).then(() => toast.success("Copied to clipboard")) },
             isFileItem(m) && { icon: Download, label: "Download", onClick: () => downloadAttachment(itemAttachment(m)).catch((e) => toast.error("Download failed", e.message)) },
-            m.source && { icon: CornerUpRight, label: "Go to message", onClick: () => goToSource(m.source, navigate) },
+            m.source && { icon: CornerUpRight, label: m.source.padId ? "Open the notepad" : "Go to message", onClick: () => goToSource(m.source, navigate) },
             { icon: m.pinned ? PinOff : Pin, label: m.pinned ? "Unpin" : "Pin", onClick: () => useSaved.getState().setPinned(m._id, !m.pinned) },
             { divider: true },
             { icon: Trash2, label: "Delete", danger: true, onClick: () => setDeleting({ item: m }) },

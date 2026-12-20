@@ -40,7 +40,7 @@ export function DeleteChatDialog({ conv, onClose }) {
       icon: isGroup ? LogOut : Trash2,
       label: isGroup ? "Leave and delete for me" : "Delete for me",
       hint: isGroup
-        ? "You leave the group and it's removed from your chats. Others keep it."
+        ? "You leave the group and it's removed from your chats, with any notepads you made in it. Others keep it."
         : `Removed from your chats and history. ${firstName} keeps their copy, and the chat comes back if they write again.`,
     },
     (!isGroup || isAdmin) && {
@@ -48,8 +48,8 @@ export function DeleteChatDialog({ conv, onClose }) {
       icon: isGroup ? Users : Trash2,
       label: isGroup ? "Delete group for everyone" : `Delete for me and ${firstName}`,
       hint: isGroup
-        ? `Removes the group, its messages and files for all ${conv.participants.length} members, except what they kept in Saved.`
-        : "Removes every message, photo and file for both of you, except what either of you kept in Saved.",
+        ? `Removes the group, its messages, notepads and files for all ${conv.participants.length} members, except what they kept in Saved.`
+        : "Removes every message, notepad, photo and file for both of you, except what either of you kept in Saved.",
       danger: true,
     },
   ].filter(Boolean);

@@ -171,7 +171,7 @@ export function SavedItemView({ item, collections, defaultCollection = "", onClo
           <button className="saved-source" onClick={() => goToSource(current.source, navigate)}>
             <CornerUpRight size={17} />
             <span>
-              <strong>Go to the original message</strong>
+              <strong>{current.source.padId ? "Open the notepad" : "Go to the original message"}</strong>
               <small>
                 {current.source.sender}
                 {current.source.group ? ` in ${current.source.chat}` : ""}, {formatRelative(current.source.createdAt)}

@@ -13,14 +13,17 @@ export const useUI = create(
 
       section: "chats", // chats | contacts | groups | calls | settings | profile
       filter: "all", // all | unread | groups
-      panel: null, // null | info | search | thread
+      panel: null, // null | info | search | thread | pad
+      padId: null, // open notepad (null = the list of notepads)
+      padFull: false, // notepad covers the conversation
       threadRootId: null,
       lightbox: null, // { items: [{url,name}], index }
 
       setTheme: (theme) => set({ theme }),
       setNotify: (patch) => set((s) => ({ notify: { ...s.notify, ...patch } })),
       setEnterToSend: (enterToSend) => set({ enterToSend }),
-      setSection: (section) => set({ section }),
+      /** On medium screens a notepad takes the sidebar's place, so picking a section closes it. */
+      setSection: (section) => set((s) => (s.panel === "pad" && window.innerWidth < 1360 ? { section, panel: null, padFull: false } : { section })),
       setFilter: (filter) => set({ filter }),
       /** "info" or "search" — also remembers that the user likes the panel open. */
       openPanel: (panel) => set({ panel, infoOpen: true }),
@@ -30,6 +33,9 @@ export const useUI = create(
       /** Leaving a thread returns to the info panel if the user keeps it open. */
       closeThread: () =>
         set((s) => ({ panel: s.infoOpen && window.innerWidth >= 1360 ? "info" : null, threadRootId: null })),
+      openPad: (padId = null) => set((s) => ({ panel: "pad", padId, padFull: s.panel === "pad" && s.padFull && Boolean(padId), threadRootId: null })),
+      setPadFull: (padFull) => set({ padFull }),
+      closePad: () => set((s) => ({ panel: s.infoOpen && window.innerWidth >= 1360 ? "info" : null, padFull: false })),
       openLightbox: (items, index = 0) => set({ lightbox: { items, index } }),
       closeLightbox: () => set({ lightbox: null }),
     }),

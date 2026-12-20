@@ -4,6 +4,7 @@ import { UPLOAD_URL_RE } from "../middleware/upload.js";
 import { Conversation, directKeyFor } from "../models/Conversation.js";
 import { ConversationKey } from "../models/ConversationKey.js";
 import { Message } from "../models/Message.js";
+import { Pad } from "../models/Pad.js";
 import { PUBLIC_USER_FIELDS, User } from "../models/User.js";
 import {
   broadcastConversation,
@@ -14,7 +15,8 @@ import {
 } from "../services/chat.service.js";
 import { MESSAGE_POPULATE, toMessageDTO } from "../services/serialize.js";
 import { removeUnusedFiles } from "../services/files.js";
-import { emitToUser, joinConversation, leaveConversation } from "../socket/index.js";
+import { deletePads } from "../services/pads.js";
+import { emitToUser, joinConversation, leaveConversation, leavePads } from "../socket/index.js";
 import { badRequest, forbidden, isObjectId, notFound } from "../utils/http.js";
 
 const oid = (v) => new mongoose.Types.ObjectId(String(v));
@@ -172,6 +174,8 @@ async function removeFromGroup(conv, targetId, actorId) {
 
   await conv.save();
   leaveConversation([targetId], String(conv._id));
+  const pads = await Pad.find({ conversation: conv._id }, { _id: 1 }).lean();
+  await leavePads(targetId, pads.map((p) => String(p._id)));
   emitToUser(targetId, "conversation:removed", { conversationId: String(conv._id), reason: leaving ? "left" : "removed" });
   await createSystemMessage(conv, actorId, leaving ? "left the group" : `removed ${targetUser?.displayName || targetUser?.username || "a member"}`);
   await broadcastConversation(conv._id);
@@ -186,7 +190,7 @@ async function setHidden(conversationId, userId, hiddenAt) {
   return Conversation.updateOne({ _id: conversationId, "participants.user": me }, { $set }, { arrayFilters: [{ "me.user": me }] });
 }
 
-/** Remove a conversation with all of its messages, keys and files, and tell its members. */
+/** Remove a conversation with all of its messages, notepads, keys and files, and tell its members. */
 async function destroyConversation(conv, memberIds, event) {
   const id = String(conv._id);
   const withFiles = await Message.find({ conversation: conv._id, "attachments.0": { $exists: true } }, { "attachments.url": 1 }).lean();
@@ -195,7 +199,7 @@ async function destroyConversation(conv, memberIds, event) {
 
   // The conversation goes first, so nothing new can be posted while the rest is removed.
   await Conversation.deleteOne({ _id: conv._id });
-  await Promise.all([Message.deleteMany({ conversation: conv._id }), ConversationKey.deleteMany({ conversation: conv._id })]);
+  await Promise.all([Message.deleteMany({ conversation: conv._id }), ConversationKey.deleteMany({ conversation: conv._id }), deletePads({ conversation: conv._id })]);
   await removeUnusedFiles(urls); // files someone kept in Saved, or sent to another chat, stay
 
   for (const u of memberIds) emitToUser(u, "conversation:removed", { conversationId: id, ...event });

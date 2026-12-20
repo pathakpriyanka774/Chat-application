@@ -21,6 +21,7 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | Groups | Create, rename, describe, set a photo; admins add/remove members and promote/demote; system messages for changes |
 | Chat actions | Hover a chat (or tap ⋮ on touch screens) to pin, mute or delete it. **Delete for me** hides a direct chat and its history for you only, and it comes back, empty, if they write again; in a group it means leaving. **Delete for everyone** removes the chat, messages, keys and files for every member (either person in a direct chat; admins only in a group) |
 | Saved | A private, encrypted place for files, photos, videos, audio, links and notes. Choose Save on any message, use the bookmark in shared media, or drag things in from a chat or your computer. Drag them back onto a chat, or choose Send to chat. Items can have your own note, a collection and a pin, and link back to the original message |
+| Notepad | A page beside any chat where you type, draw or dictate. Private until you turn on **Show to…**; then it appears in the other person's chat window and follows you live. Let people edit, and you write on it together. Send it to the chat as a picture or text, or save a copy to Saved |
 | Info panel | Profile or group info, shared Media / Files / Links / Voice with counts, members, mute, pin, clear history |
 | Notifications | Minimal in-app toasts, optional sound and desktop notifications, per-chat mute |
 | Appearance | Light, dark or system theme; responsive from phone to ultrawide |
@@ -43,6 +44,7 @@ Browser (React 19 + Vite)                    Server (Node 22+, Express 5)       
 - **Messages are written over REST, and the server broadcasts them over Socket.IO.** Sockets only carry small signals: typing, read, presence. Every write is validated and authorised in one place.
 - **Sessions live in an httpOnly, SameSite=Lax cookie.** JavaScript can't read the token, and cross-site requests don't carry it. The socket handshake uses the same cookie.
 - **Read receipts are high-water marks.** Each member of a conversation has `lastDeliveredAt` and `lastReadAt`, so marking a chat read is one write, not one per message. A message's status is derived from those marks.
+- **Notepads are [Yjs](https://github.com/yjs/yjs) documents.** Each change is encrypted in the browser, stored as the next numbered entry (`pad_updates`), and passed on to everyone who has the page open. Changes made at the same time, or offline, combine without conflicts. Every 100 changes, a client replaces them with one merged entry. Carets and half-drawn strokes travel over the socket and are never stored. The server decides who may read and write.
 - **The API is always same-origin for the browser.** In development, Vite proxies `/api` and `/uploads`. On Vercel, rewrites forward them to Render. When everything runs on one server, it serves `client/dist` itself. The session cookie therefore always belongs to the site you're on.
 - **The socket gets a two-minute ticket.** The client calls `GET /api/auth/socket-token`, which returns a ticket and, when the API lives on another host, its address. The browser connects there directly, because WebSockets can't go through Vercel's proxy. Tickets only open sockets, and the REST API rejects them.
 - **Uploads are stored in MongoDB (GridFS), not on disk.** Free hosts like Render wipe the disk on every restart, and the database already holds everything else. Files are streamed in and out, with byte ranges for seeking in audio and video.
@@ -59,6 +61,7 @@ Chat-application/
 │       ├── components/
 │       │   ├── chat/           Conversation, MessageList, MessageBubble, Composer, Attachments, Reactions
 │       │   ├── panel/          InfoPanel, ThreadPanel
+│       │   ├── pad/            Notepad: PadPanel (list), PadEditor, PadSheet (text + ink), PadShare
 │       │   ├── sidebar/        ChatList, ContactsPanel, Calls/Settings/Profile, PeoplePicker
 │       │   └── common/         Avatar, Modal, Popover/Menu, Toasts, Lightbox, EmojiPicker (lazy)
 │       ├── hooks/              useRealtime (socket → stores), useVoiceRecorder, useMediaQuery
@@ -150,7 +153,7 @@ npm test                                         # uses mongodb://127.0.0.1:2701
 TEST_MONGO_URL=mongodb://host:port npm test      # or another MongoDB
 ```
 
-The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, saved items, pagination, uploads and group admin rules. It also checks the encryption: the database holds only ciphertext, plaintext and stale keys are refused, keys rotate when members change, and every signature verifies.
+The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, saved items, notepads, pagination, uploads and group admin rules. It also checks the encryption: the database holds only ciphertext, plaintext and stale keys are refused, keys rotate when members change, and every signature verifies.
 
 ## Migrating from the 2023 version
 
@@ -194,11 +197,14 @@ End-to-end encryption hides what you say, not that you said something. The serve
 - whether a message contains a link (this powers the Links tab)
 - profiles: names, usernames, avatars and status (these aren't encrypted)
 - saved items: their type, file size, dates and whether they're pinned (titles, notes, collections and sources are encrypted)
+- notepads: which chat they belong to, who owns, sees and edits them, when, and roughly how much changed (titles, text and drawings are encrypted)
 
 ### Trade-offs to know about
 
 - **A forgotten password means lost messages.** No one, including the server, can reset it. Changing your password while signed in is fine: it re-encrypts your key vault with the new password and keeps the same keys.
 - **Saved copies outlive the chat.** If a chat or message is deleted for everyone, files and text someone put in Saved stay with them. A file is removed from storage once no message or saved item uses it.
+- **Dictation may leave the browser.** "Speak" in a notepad uses the browser's own speech recognition. Where that isn't available on the device, the browser sends the audio to its maker (Google for Chrome). ChitChat asks before the first use.
+- **Access to a notepad is enforced by the server.** Someone who could once see a notepad keeps its key, so taking access back relies on the server no longer sending them the page.
 - **Search runs in your browser.** It decrypts the last 2,000 messages of the chat. The server-side search endpoint was removed.
 - **You trust the code the website serves.** This is true of every web-based E2EE app. Someone who controls the Vercel deployment could ship JavaScript that leaks keys. Native apps and code signing reduce this risk but don't eliminate it.
 - **No forward secrecy within an epoch.** If a device's keys are stolen, the attacker can read that device's conversations up to the next key rotation. The Signal protocol's per-message ratchet avoids this, at the cost of much more complex multi-device and group handling.
@@ -256,5 +262,9 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | GET / POST | `/saved` | My saved items and wrapped key; add an item |
 | PUT | `/saved/key` | Store my wrapped key for Saved (once) |
 | PATCH / DELETE | `/saved/:id` | Edit or pin, delete |
+| GET / POST | `/conversations/:id/pads` | Notepads I can see in this chat; create one |
+| GET / PATCH / DELETE | `/pads/:id` | Read a page; title, sharing and editors (owner); delete (owner) |
+| POST | `/pads/:id/updates`, `/pads/:id/merge` | Store an encrypted change; replace older changes with one (editors) |
+| POST | `/pads/:id/ask` | Ask the owner for edit access |
 
 Socket events from the server: `message:new`, `message:updated`, `conversation:new|updated|removed`, `receipt`, `delivered:all`, `typing`, `presence`, `presence:init`, `user:updated`. The client sends `typing` and `read`.

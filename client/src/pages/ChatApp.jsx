@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Lightbox } from "../components/common/Lightbox";
 import { NavRail } from "../components/NavRail";
@@ -15,12 +15,16 @@ import { SettingsPanel } from "../components/sidebar/SettingsPanel";
 import { useMediaQuery, WIDE } from "../hooks/useMediaQuery";
 import { useRealtime } from "../hooks/useRealtime";
 import { useChat, wasRemoved } from "../store/chat";
+import { usePads } from "../store/pads";
 import { toast } from "../store/toast";
 import { useUI } from "../store/ui";
 import "../styles/app.css";
 import "../styles/chat.css";
 import "../styles/panel.css";
 import "../styles/saved.css";
+import "../styles/pad.css";
+
+const PadPanel = lazy(() => import("../components/pad/PadPanel"));
 
 const SECTIONS = {
   chats: () => <ChatList />,
@@ -41,6 +45,7 @@ export default function ChatApp() {
   const section = useUI((s) => s.section);
   const panel = useUI((s) => s.panel);
   const threadRootId = useUI((s) => s.threadRootId);
+  const padFull = useUI((s) => s.padFull);
   const wide = useMediaQuery(WIDE);
 
   useEffect(() => {
@@ -64,7 +69,8 @@ export default function ChatApp() {
     chat.openConversation(conversationId ?? null);
     const ui = useUI.getState();
     if (!conversationId) useUI.setState({ panel: null, threadRootId: null });
-    else if (ui.panel === "thread" || ui.panel === "search") useUI.setState({ panel: wide && ui.infoOpen ? "info" : null, threadRootId: null });
+    else if (ui.panel === "pad" && usePads.getState().byId[ui.padId]?.conversation === conversationId) return;
+    else if (ui.panel === "pad" || ui.panel === "thread" || ui.panel === "search") useUI.setState({ panel: wide && ui.infoOpen ? "info" : null, threadRootId: null });
     else if (wide && ui.infoOpen && !ui.panel) useUI.setState({ panel: "info" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId, loaded, exists]);
@@ -72,7 +78,7 @@ export default function ChatApp() {
   const showPanel = Boolean(panel && conversationId && exists);
 
   return (
-    <div className="shell topo" data-view={conversationId ? "chat" : "list"} data-panel={showPanel ? panel : "none"}>
+    <div className="shell topo" data-view={conversationId ? "chat" : "list"} data-panel={showPanel ? panel : "none"} data-full={padFull}>
       <NavRail />
       <section className="pane list-pane" aria-label="Sidebar">
         {SECTIONS[section]?.() ?? <ChatList />}
@@ -82,9 +88,13 @@ export default function ChatApp() {
       </main>
       {showPanel && (
         <>
-          {!wide && <div className="scrim" onClick={() => (panel === "thread" ? useUI.getState().closeThread() : useUI.getState().closePanel())} />}
-          <aside className="pane side-pane" aria-label={panel === "thread" ? "Thread" : "Conversation details"}>
-            {panel === "thread" ? (
+          {!wide && panel !== "pad" && <div className="scrim" onClick={() => (panel === "thread" ? useUI.getState().closeThread() : useUI.getState().closePanel())} />}
+          <aside className="pane side-pane" aria-label={{ thread: "Thread", pad: "Notepad" }[panel] || "Conversation details"}>
+            {panel === "pad" ? (
+              <Suspense fallback={null}>
+                <PadPanel key={conversationId} conversationId={conversationId} />
+              </Suspense>
+            ) : panel === "thread" ? (
               <ThreadPanel key={threadRootId} conversationId={conversationId} rootId={threadRootId} />
             ) : (
               <InfoPanel key={conversationId} conversationId={conversationId} />

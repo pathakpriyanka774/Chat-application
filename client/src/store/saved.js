@@ -5,6 +5,7 @@ import { formatBytes, hostOf } from "../lib/format";
 import { analyseAudio, imageSize, isImageFile } from "../lib/media";
 import { extractLinks } from "../lib/text";
 import { conversationTitle, useChat } from "./chat";
+import { usePads } from "./pads";
 import { toast, useToasts } from "./toast";
 import { useUI } from "./ui";
 
@@ -172,6 +173,18 @@ export const useSaved = create((set, get) => {
       }
     },
 
+    /** A copy of a notepad: its text, with a picture (or text file) if there's one. */
+    async saveCopy({ title, body, file, source }) {
+      await get().load();
+      let att = null;
+      if (file) {
+        const [uploaded, dims] = await Promise.all([e2ee.uploadEncrypted(file), isImageFile(file) ? imageSize(file) : {}]);
+        att = { ...uploaded, ...dims };
+      }
+      const item = await create_({ kind: att?.kind || "note", title, body, att, source });
+      savedToast("Copy saved", itemTitle(item));
+    },
+
     /** Files from this device: encrypted and uploaded, one at a time. */
     async addFiles(list, collection = "") {
       const files = [...list].filter((f) => {
@@ -243,6 +256,12 @@ export async function goToSource(source, navigate) {
   const chat = useChat.getState;
   const gone = () => toast.info("That message isn't available any more", "Your saved copy is still here.");
   if (!chat().conversations[source.convId]) return gone();
+  if (source.padId) {
+    await usePads.getState().load(source.convId).catch(() => {});
+    if (!usePads.getState().byId[source.padId]) return toast.info("That notepad isn't available any more", "Your saved copy is still here.");
+    useUI.getState().openPad(source.padId);
+    return void navigate(`/c/${source.convId}`);
+  }
   navigate(`/c/${source.convId}`);
   const ready = () => chat().activeId === source.convId && chat().messages[source.convId]?.loaded;
   for (let i = 0; !ready() && i < 100; i++) await new Promise((r) => setTimeout(r, 80));

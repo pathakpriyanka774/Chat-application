@@ -4,6 +4,7 @@ import * as auth from "../controllers/auth.controller.js";
 import * as keys from "../controllers/keys.controller.js";
 import * as conversations from "../controllers/conversation.controller.js";
 import * as messages from "../controllers/message.controller.js";
+import * as pads from "../controllers/pad.controller.js";
 import * as saved from "../controllers/saved.controller.js";
 import { uploadFile } from "../controllers/upload.controller.js";
 import * as users from "../controllers/user.controller.js";
@@ -17,6 +18,16 @@ const limiter = (windowMin, limit, message) =>
 const authLimiter = limiter(15, 30, "Too many attempts, please try again in a few minutes");
 const writeLimiter = limiter(1, 120, "You're sending messages too fast");
 const uploadLimiter = limiter(5, 60, "Too many uploads, slow down a little");
+
+// A shared page is saved several times a second, so it's counted per person, not per network.
+const padLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 400,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) => req.userId,
+  message: { message: "You're changing this notepad too fast" },
+});
 
 const router = Router();
 
@@ -55,6 +66,15 @@ router.patch("/conversations/:id/members/:userId", validate(conversations.roleSc
 router.get("/conversations/:id/media/summary", conversations.mediaSummary);
 router.get("/conversations/:id/media", validate(conversations.mediaSchema, "query"), conversations.media);
 router.get("/conversations/:id/pins", conversations.pins);
+
+router.get("/conversations/:id/pads", pads.list);
+router.post("/conversations/:id/pads", writeLimiter, validate(pads.createSchema), pads.create);
+router.get("/pads/:id", pads.get);
+router.patch("/pads/:id", writeLimiter, validate(pads.updateSchema), pads.update);
+router.delete("/pads/:id", pads.remove);
+router.post("/pads/:id/updates", padLimiter, validate(pads.changeSchema), pads.addUpdate);
+router.post("/pads/:id/merge", padLimiter, validate(pads.mergeSchema), pads.merge);
+router.post("/pads/:id/ask", writeLimiter, pads.ask);
 
 router.get("/saved", saved.list);
 router.put("/saved/key", validate(saved.keySchema), saved.putKey);

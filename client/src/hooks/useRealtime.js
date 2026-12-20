@@ -6,6 +6,7 @@ import { connectSocket } from "../lib/socket";
 import { playSound } from "../lib/sound";
 import { useAuth } from "../store/auth";
 import { conversationTitle, useChat } from "../store/chat";
+import { padTitle, usePads } from "../store/pads";
 import { useSaved } from "../store/saved";
 import { toast } from "../store/toast";
 import { useUI } from "../store/ui";
@@ -58,11 +59,30 @@ export function useRealtime() {
       }
     }
 
+    /** Someone is showing me a notepad: put it beside the chat if I'm in it, else tell me. */
+    function showPad(pad) {
+      const ui = useUI.getState();
+      const here = chat().activeId === pad.conversation;
+      if (here && window.innerWidth >= 768 && ui.panel !== "pad") return ui.openPad(pad._id);
+      if (here) return; // a banner in the chat offers it
+      toast.message({
+        title: `${pad.owner.displayName} is showing you a notepad`,
+        body: padTitle(pad),
+        user: pad.owner,
+        duration: 8000,
+        onClick: () => {
+          useUI.getState().openPad(pad._id);
+          navRef.current(`/c/${pad.conversation}`);
+        },
+      });
+    }
+
     const handlers = {
       connect: () => {
         if (connectedBefore) {
           chat().resync().catch(() => {});
           useSaved.getState().refresh();
+          if (chat().activeId) usePads.getState().load(chat().activeId).catch(() => {});
         }
         connectedBefore = true;
       },
@@ -94,6 +114,41 @@ export function useRealtime() {
       typing: (t) => chat().setTyping(t),
       presence: (p) => chat().setPresence(p),
       "presence:init": ({ online }) => chat().initPresence(online),
+      "pad:changed": ({ pad: dto }) =>
+        inOrder(async () => {
+          const pad = await usePads.getState().applyChanged(dto);
+          if (pad) showPad(pad);
+        }),
+      "pad:removed": ({ padId, reason }) =>
+        inOrder(async () => {
+          const pad = usePads.getState().byId[padId];
+          if (!pad) return;
+          usePads.getState().drop(padId);
+          const ui = useUI.getState();
+          if (pad.owner._id === useAuth.getState().user?._id || ui.panel !== "pad" || ui.padId !== padId) return;
+          ui.closePad();
+          toast.info(reason === "deleted" ? `${pad.owner.displayName} deleted the notepad` : `${pad.owner.displayName} stopped showing the notepad`);
+        }),
+      "pad:ask": ({ padId, conversationId, user }) => {
+        const pad = usePads.getState().byId[padId];
+        usePads.getState().addAsk(padId, user._id);
+        toast.message({
+          title: `${user.displayName} wants to edit`,
+          body: `${pad ? padTitle(pad) : "Your notepad"}. Click to allow.`,
+          user,
+          duration: 15_000,
+          onClick: async () => {
+            try {
+              if (!usePads.getState().byId[padId]) await usePads.getState().load(conversationId);
+              const { editors } = usePads.getState().byId[padId];
+              await usePads.getState().share(padId, { editors: [...new Set([...editors, user._id])] });
+              toast.success(`${user.displayName} can edit now`);
+            } catch (err) {
+              toast.error("Couldn't change sharing", err.message);
+            }
+          },
+        });
+      },
       "saved:changed": (e) => useSaved.getState().applyRemote(e),
       "user:updated": (u) => chat().userUpdated(u),
     };

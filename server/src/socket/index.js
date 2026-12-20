@@ -5,6 +5,7 @@ import { env } from "../config/env.js";
 import { verifySocketTicket, verifyToken } from "../middleware/auth.js";
 import { Conversation } from "../models/Conversation.js";
 import { User } from "../models/User.js";
+import { loadPad } from "../services/pads.js";
 import { isObjectId } from "../utils/http.js";
 
 /** @type {import("socket.io").Server} */
@@ -15,6 +16,8 @@ const connections = new Map();
 
 export const convRoom = (id) => `conv:${id}`;
 export const userRoom = (id) => `user:${id}`;
+/** Everyone who has a notepad open right now. */
+export const padRoom = (id) => `pad:${id}`;
 
 export const isOnline = (userId) => (connections.get(String(userId)) || 0) > 0;
 export const onlineAmong = (userIds) => userIds.map(String).filter(isOnline);
@@ -49,6 +52,68 @@ export function leaveConversation(userIds, conversationId) {
   io.in(userIds.map((u) => userRoom(u))).socketsLeave(convRoom(conversationId));
 }
 
+/* ------------------------------------------------------------ notepads */
+
+export function emitToPad(padId, event, payload) {
+  io?.to(padRoom(padId)).emit(event, payload);
+}
+
+/** Tell everyone with this notepad open who else has it open. */
+async function announceViewers(padId) {
+  const open = await io.in(padRoom(padId)).fetchSockets();
+  emitToPad(padId, "pad:viewers", { padId, users: [...new Set(open.map((s) => s.data.userId))] });
+}
+
+/** The notepad is no longer shared: only its owner's tabs keep receiving it. */
+export async function evictFromPad(padId, ownerId) {
+  if (!io) return;
+  for (const s of await io.in(padRoom(padId)).fetchSockets()) if (s.data.userId !== ownerId) s.leave(padRoom(padId));
+  await announceViewers(padId);
+}
+
+/** Someone left the chat: close its notepads for them. */
+export async function leavePads(userId, padIds) {
+  if (!io || !padIds.length) return;
+  io.in(userRoom(userId)).socketsLeave(padIds.map(padRoom));
+  await Promise.all(padIds.map(announceViewers));
+}
+
+function padHandlers(socket) {
+  const uid = socket.data.userId;
+
+  socket.on("pad:join", async (payload, ack) => {
+    const id = payload?.padId;
+    try {
+      await loadPad(id, uid);
+      socket.join(padRoom(id));
+      ack?.({ ok: true });
+      await announceViewers(id);
+    } catch {
+      ack?.({ ok: false });
+    }
+  });
+
+  socket.on("pad:leave", (payload) => {
+    const id = payload?.padId;
+    if (!isObjectId(id) || !socket.rooms.has(padRoom(id))) return;
+    socket.leave(padRoom(id));
+    announceViewers(id).catch(() => {});
+  });
+
+  // Carets and strokes while they're being drawn: encrypted, passed on, never stored.
+  socket.on("pad:presence", (payload) => {
+    const id = payload?.padId;
+    const e = payload?.e2ee;
+    if (!isObjectId(id) || !socket.rooms.has(padRoom(id)) || typeof e?.ct !== "string") return;
+    socket.to(padRoom(id)).volatile.emit("pad:presence", { padId: id, by: uid, e2ee: { v: e.v, epoch: e.epoch, iv: e.iv, ct: e.ct, sig: e.sig } });
+  });
+
+  socket.on("disconnecting", () => {
+    const ids = [...socket.rooms].filter((r) => r.startsWith("pad:")).map((r) => r.slice(4));
+    if (ids.length) setImmediate(() => ids.forEach((id) => announceViewers(id).catch(() => {})));
+  });
+}
+
 function authenticate(socket, next) {
   const cookies = parseCookie(socket.handshake.headers.cookie || "");
   const cookie = cookies[env.cookieName];
@@ -74,6 +139,8 @@ async function onConnection(socket) {
       threadRoot: isObjectId(payload.threadRoot) ? payload.threadRoot : null,
     });
   });
+
+  padHandlers(socket);
 
   socket.on("read", async (payload, ack) => {
     const id = payload?.conversationId;

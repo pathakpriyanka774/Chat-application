@@ -4,6 +4,7 @@ import { Toasts } from "./components/common/Toasts";
 import { setUnauthorizedHandler } from "./lib/api";
 import { useAuth } from "./store/auth";
 import { useChat } from "./store/chat";
+import { usePads } from "./store/pads";
 import { useSaved } from "./store/saved";
 import { useUI } from "./store/ui";
 
@@ -53,6 +54,7 @@ export default function App() {
     if (status !== "guest") return;
     useChat.getState().reset();
     useSaved.getState().reset();
+    usePads.getState().reset();
   }, [status]);
 
   if (status === "loading") return <Splash />;

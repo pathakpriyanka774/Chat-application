@@ -353,6 +353,61 @@ export async function openSaved(key, e2ee) {
   return payload;
 }
 
+/* ----------------------------------------------------------- notepads */
+
+// Each notepad has its own key, created by its owner and wrapped for other people only
+// when it's shared with them. Titles, changes and live strokes are signed by whoever
+// made them, like messages.
+const padSpace = (ref) => `pad:${ref}`;
+const PAD_EPOCH = 1;
+
+/** Wrap a notepad's key for these users (owner only). `raw` is base64url. */
+export const wrapPadKey = (ref, raw, users) =>
+  Promise.all(
+    users.map((u) =>
+      core.wrapConversationKey({
+        raw: core.unb64(raw),
+        convId: padSpace(ref),
+        epoch: PAD_EPOCH,
+        recipientId: u._id,
+        recipientDhPub: u.publicKeys.dh,
+        signKey: me.keys.sign,
+      })
+    )
+  );
+
+export async function createPadKey() {
+  const ref = core.b64(core.randomBytes(16));
+  const raw = core.b64(core.newConversationKey());
+  const [entry] = await wrapPadKey(ref, raw, [{ _id: me.id, publicKeys: me.publicKeys }]);
+  return { ref, raw, entry, key: await core.importConversationKey(core.unb64(raw)) };
+}
+
+export const openPadKey = (pad) =>
+  core.unwrapConversationKey({
+    entry: pad.key,
+    convId: padSpace(pad.ref),
+    epoch: PAD_EPOCH,
+    myId: me.id,
+    myDhKey: me.keys.dh,
+    myDhPub: me.publicKeys.dh,
+    creatorSignPub: pad.owner.publicKeys.sign,
+  });
+
+/** `payload.k` says what it is (title, change, live stroke), so one can't be passed off as another. */
+export const sealPad = (ref, key, payload) =>
+  core.encryptMessage({ key, convId: padSpace(ref), senderId: me.id, epoch: PAD_EPOCH, payload, signKey: me.keys.sign });
+
+/** Throws unless it's intact, signed by `by`, and of the expected kind. */
+export async function openPadEnvelope(ref, key, kind, { by, signPub, e2ee }) {
+  const { payload, verified } = await core.decryptMessage({ key, convId: padSpace(ref), senderId: by, e2ee, senderSignPub: signPub });
+  if (!verified || payload.k !== kind) throw new Error("This notepad entry's signature is invalid");
+  return payload;
+}
+
+export const toBase64 = core.b64;
+export const fromBase64 = core.unb64;
+
 /* -------------------------------------------------------- verification */
 
 export function safetyNumber(other) {

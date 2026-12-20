@@ -10,6 +10,7 @@ import { useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
 import { trustOf, useTrust } from "../../store/trust";
 import { useUI } from "../../store/ui";
+import { PadBanner, PadButton } from "../pad/PadEntry";
 import { ConversationAvatar } from "../common/Avatar";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
@@ -140,6 +141,7 @@ export function Conversation({ id }) {
           <button className="icon-btn" onClick={() => useUI.getState().togglePanel("search")} aria-pressed={panel === "search"} aria-label="Search in conversation" title="Search">
             <Search size={19} />
           </button>
+          <PadButton conv={conv} />
           <button className="icon-btn" onClick={callsSoon} aria-label="Voice call" title="Voice call">
             <Phone size={19} />
           </button>
@@ -152,6 +154,7 @@ export function Conversation({ id }) {
         </div>
       </header>
       <KeyChangeBanner conv={conv} me={me} />
+      <PadBanner convId={id} />
       <PinnedBar conv={conv} />
       <MessageList conv={conv} />
       <Composer ref={composer} convId={id} composerKey={id} placeholder={`Message ${conv.type === "group" ? conversationTitle(conv, me) : conversationTitle(conv, me).split(" ")[0]}`} />

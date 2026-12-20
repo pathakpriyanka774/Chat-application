@@ -109,7 +109,8 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Items sent here from Saved: files are already uploaded, notes and links become text.
+  // Items sent here from Saved (files are already uploaded, notes and links become text)
+  // or from a notepad (a new file, or text).
   const waiting = useSaved((s) => (threadRoot ? null : s.outbox[convId]));
   useEffect(() => {
     if (!waiting) return;
@@ -119,6 +120,8 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
       setText("");
       useChat.getState().clearComposer(composerKey);
     }
+    const made = items.filter((i) => i.file).map((i) => i.file);
+    if (made.length) addFiles(made);
     const room = MAX_FILES - filesRef.current.length;
     const saved = items.filter(isFileItem);
     if (saved.length > room) toast.error(`You can attach up to ${MAX_FILES} files per message`);
@@ -127,10 +130,10 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
       return { id: ++seq, name: a.name, size: a.size, image: a.kind === "image", saved: true, preview: null, progress: 1, status: "done", attachment: a, ctrl: new AbortController() };
     });
     if (entries.length) setFiles((current) => [...current, ...entries]);
-    const texts = items.filter((i) => !isFileItem(i)).map(itemText);
+    const texts = items.filter((i) => !isFileItem(i) && !i.file).map(itemText);
     if (texts.length) setText((t) => [t, ...texts].filter(Boolean).join("\n").slice(0, MAX_TEXT));
     input.current?.focus();
-  }, [waiting, convId, composerKey]);
+  }, [waiting, convId, composerKey, addFiles]);
 
   async function upload(entry) {
     const update = (patch) => setFiles((fs) => fs.map((f) => (f.id === entry.id ? { ...f, ...patch } : f)));
