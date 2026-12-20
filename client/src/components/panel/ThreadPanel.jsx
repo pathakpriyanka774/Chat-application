@@ -5,10 +5,12 @@ import { plural } from "../../lib/format";
 import { receiptMarks, receiptStatus } from "../../lib/receipts";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, useChat } from "../../store/chat";
+import { useSelection } from "../../store/selection";
 import { useUI } from "../../store/ui";
 import { Composer } from "../chat/Composer";
 import { MessageBubble } from "../chat/MessageBubble";
 import { buildRows, useParticipantNames } from "../chat/MessageList";
+import { SelectionBar } from "../chat/SelectionBar";
 
 export function ThreadPanel({ conversationId, rootId }) {
   const me = useAuth((s) => s.user._id);
@@ -23,6 +25,8 @@ export function ThreadPanel({ conversationId, rootId }) {
   const isGroup = conv.type === "group";
   const isAdmin = isGroup && conv.participants.find((p) => p.user._id === me)?.role === "admin";
   const key = `t:${rootId}`;
+  const selecting = useSelection((s) => s.key === key && s.ids.length > 0);
+  const all = useMemo(() => (thread?.root ? [thread.root, ...items] : items), [thread?.root, items]);
 
   useLayoutEffect(() => {
     if (rootId) useChat.getState().loadThread(conversationId, rootId);
@@ -55,15 +59,16 @@ export function ThreadPanel({ conversationId, rootId }) {
   return (
     <div className="panel thread">
       <header className="panel-head">
+        <SelectionBar conv={conv} composerKey={key} items={all} inThread />
         <span>
           <h2>Thread</h2>
           <small>{conversationTitle(conv, me)}</small>
         </span>
-        <button className="icon-btn" onClick={() => useUI.getState().closeThread()} aria-label="Close thread">
+        <button inert={selecting} className="icon-btn" onClick={() => useUI.getState().closeThread()} aria-label="Close thread">
           <X size={19} />
         </button>
       </header>
-      <div className="panel-scroll scroll thread-scroll" ref={scroller}>
+      <div className={`panel-scroll scroll thread-scroll ${selecting ? "selecting" : ""}`} ref={scroller}>
         {!thread?.root ? (
           <div className="empty">
             {thread?.error ? <p>{thread.error}</p> : <LoaderCircle size={20} className="spinner" />}

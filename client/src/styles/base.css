@@ -10,6 +10,11 @@ body,
   height: 100%;
 }
 
+html {
+  /* Our own :active styles show a tap; the browser's blue flash covers whole rows. */
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   margin: 0;
   font-family: var(--font);

@@ -6,6 +6,7 @@
   min-height: 0;
 }
 .panel-head {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -342,6 +343,8 @@ mark {
 
 /* Thread */
 .thread-scroll {
+  isolation: isolate;
+  overflow-x: hidden;
   padding-top: 4px;
   background: var(--paper);
 }

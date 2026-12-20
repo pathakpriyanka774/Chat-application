@@ -10,6 +10,7 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | --- | --- |
 | Messaging | Realtime delivery, optimistic sending with retry, edit (↑ edits your last message), delete for everyone |
 | Replies and threads | WhatsApp-style quoted replies (click to jump) and Slack-style threads in a side panel |
+| Selecting messages | Click or tap a message (or hold it) to select it: reply, save, copy, delete, edit or pin from the bar over the header, or react right there. Pick several to copy or delete them together. Quicker still: pull a message to the right on touch screens, or double-click beside it with a mouse, to reply |
 | Reactions | Quick reactions plus a full emoji picker, synced live |
 | Read receipts | Sending, sent, delivered and seen, per message, in groups too |
 | Presence | Online dots, "last seen", animated typing indicator |

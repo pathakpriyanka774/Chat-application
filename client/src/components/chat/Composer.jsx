@@ -57,8 +57,8 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
   }, [editing]);
 
   useEffect(() => {
-    if (replyTo) input.current?.focus();
-  }, [replyTo]);
+    if (state?.replyTo) input.current?.focus(); // each time Reply is chosen, also for the same message
+  }, [state]);
 
   const stopTyping = useCallback(() => {
     clearTimeout(typing.current.timer);

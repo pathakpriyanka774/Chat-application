@@ -36,7 +36,8 @@ export function Popover({ anchor, onClose, placement = "bottom-end", className =
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey, true);
     window.addEventListener("resize", onClose);
-    ref.current?.querySelector("button, [tabindex]")?.focus({ preventScroll: true });
+    // On touch screens that would close the keyboard, and its resizing would close this again.
+    if (window.matchMedia("(hover: hover)").matches) ref.current?.querySelector("button, [tabindex]")?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
@@ -64,6 +65,7 @@ export function Menu({ anchor, onClose, items, placement }) {
             key={it.label}
             role="menuitem"
             className={it.danger ? "danger" : ""}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               onClose();
               it.onClick();

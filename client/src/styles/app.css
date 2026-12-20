@@ -212,7 +212,13 @@
   text-align: left;
   transition: background var(--fast) var(--ease);
 }
-.chat-row:hover {
+/* On touch screens :hover sticks to the last row tapped. */
+@media (hover: hover) {
+  .chat-row:hover {
+    background: var(--paper-2);
+  }
+}
+.chat-row:active {
   background: var(--paper-2);
 }
 .chat-row[aria-current="true"] {
@@ -491,12 +497,17 @@
   .shell[data-view="list"] .chat-pane {
     display: none;
   }
-  .shell[data-view="chat"] .list-pane,
-  .shell[data-view="chat"] .rail {
-    display: none;
+  /* A chat lies on top of the list, which stays as it was: going back shows it at once. */
+  .shell[data-view="chat"] .chat-pane {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
   }
-  .shell[data-view="chat"] {
-    grid-template-rows: minmax(0, 1fr);
+  .shell::before {
+    display: none; /* completely covered here */
+  }
+  .chat-row[aria-current="true"] {
+    background: none;
   }
   .side-pane {
     inset: 0;
@@ -556,7 +567,6 @@
     padding-right: 30px;
   }
 }
-.chat-item:hover .chat-row:not([aria-current="true"]),
 .chat-item.menu-open .chat-row:not([aria-current="true"]) {
   background: var(--paper-2);
 }
@@ -635,4 +645,10 @@
 }
 .profile > .org-section {
   padding: 0;
+}
+
+@media (hover: hover) {
+  .chat-item:hover .chat-row:not([aria-current="true"]) {
+    background: var(--paper-2);
+  }
 }

@@ -27,7 +27,7 @@ function useUnread(groupsOnly) {
   });
 }
 
-export function NavRail() {
+export function NavRail({ inert }) {
   const navigate = useNavigate();
   const { conversationId } = useParams();
   const section = useUI((s) => s.section);
@@ -49,7 +49,7 @@ export function NavRail() {
   };
 
   return (
-    <nav className="rail" aria-label="Main">
+    <nav className="rail" aria-label="Main" inert={inert}>
       <img className="rail-logo" src="/logo.svg" alt="ChitChat" width="40" height="40" />
       <ul className="rail-items">
         {ITEMS.map(({ id, label, icon: Icon }) => (

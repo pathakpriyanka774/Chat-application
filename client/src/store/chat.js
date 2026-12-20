@@ -267,17 +267,33 @@ export const useChat = create((set, get) => {
     /* ---------------- messages ---------------- */
 
     async loadMessages(id) {
-      const pending = (get().messages[id]?.items || []).filter((m) => m.pending || m.failed);
-      set((s) => ({ messages: { ...s.messages, [id]: { items: pending, hasMore: false, loading: true, loaded: false } } }));
+      // What's already on screen stays there until the new page is ready.
+      const before = get().messages[id];
+      set((s) => ({ messages: { ...s.messages, [id]: { items: before?.items || [], hasMore: Boolean(before?.hasMore), loading: true, loaded: Boolean(before?.loaded) } } }));
       try {
         const res = await api(`/conversations/${id}/messages${api.qs({ limit: PAGE })}`);
         const items = await e2ee.openMessages(res.items);
         const hasMore = res.hasMore;
+        if (!get().messages[id]) return; // signed out, or the chat was removed meanwhile
+        // Not sent yet, or arrived while this page was loading.
+        const known = new Set(before?.items.map((m) => m._id));
+        const extra = (get().messages[id]?.items || []).filter((m) => m.pending || m.failed || !known.has(m._id));
         set((s) => ({
-          messages: { ...s.messages, [id]: { items: pending.reduce(upsertSorted, items), hasMore, loading: false, loaded: true } },
+          messages: { ...s.messages, [id]: { items: extra.reduce(upsertSorted, items), hasMore, loading: false, loaded: true } },
         }));
       } catch (err) {
         patchBucket(id, (b) => ({ ...b, loading: false, error: err.message }));
+      }
+    },
+
+    /** Have the chats someone is likely to open next ready, so they open without a wait. */
+    async preloadRecent() {
+      const me = myId();
+      for (const { _id, pinnedMessages } of sortConversations(get().conversations).slice(0, 6)) {
+        if (myId() !== me) return; // signed out meanwhile
+        if (!get().conversations[_id]) continue;
+        if (!get().messages[_id]) await get().loadMessages(_id);
+        if (pinnedMessages?.length && !get().pins[_id]) await get().fetchPins(_id).catch(() => {});
       }
     },
 
@@ -589,6 +605,7 @@ export const useChat = create((set, get) => {
         await get().loadMessages(active);
         get().markRead(active);
       } else if (active) set({ activeId: null });
+      get().preloadRecent();
     },
 
     /* ---------------- composer ---------------- */

@@ -8,6 +8,7 @@ import { useClosedReason } from "../../lib/access";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
 import { useSaved } from "../../store/saved";
+import { useSelection } from "../../store/selection";
 import { toast } from "../../store/toast";
 import { useTrust } from "../../store/trust";
 import { useUI } from "../../store/ui";
@@ -15,6 +16,7 @@ import { PadBanner, PadButton } from "../pad/PadEntry";
 import { ConversationAvatar } from "../common/Avatar";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
+import { SelectionBar } from "./SelectionBar";
 
 function useStatusLine(conv, me) {
   const online = useChat((s) => s.online);
@@ -40,6 +42,17 @@ function PinnedBar({ conv }) {
   const pins = useChat((s) => s.pins[conv._id]);
   const me = useAuth((s) => s.user._id);
   const [index, setIndex] = useState(0);
+  if (!pins && conv.pinnedMessages.length) {
+    // Loading: keep its place, so the messages don't jump when it appears.
+    return (
+      <div className="pinned-bar" aria-hidden="true">
+        <span className="pinned-text">
+          <strong>&nbsp;</strong>
+          <span>&nbsp;</span>
+        </span>
+      </div>
+    );
+  }
   if (!pins?.length) return null;
   const i = index % pins.length;
   const msg = pins[i];
@@ -94,6 +107,8 @@ export function Conversation({ id }) {
   const composer = useRef(null);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
+  const items = useChat((s) => s.messages[id]?.items);
+  const selecting = useSelection((s) => s.key === id && s.ids.length > 0);
   const peer = useMemo(() => peerOf(conv, me), [conv, me]);
   const closed = useClosedReason(id);
   const callsSoon = () => toast.info("Calls are coming soon", "For now, send a voice message with the mic button.");
@@ -127,17 +142,18 @@ export function Conversation({ id }) {
   return (
     <section className="conversation" aria-label={conversationTitle(conv, me)} {...dragProps}>
       <header className="chat-head">
-        <button className="icon-btn back-btn" onClick={() => navigate("/")} aria-label="Back to chats">
+        <SelectionBar conv={conv} composerKey={id} items={items} />
+        <button inert={selecting} className="icon-btn back-btn" onClick={() => navigate("/")} aria-label="Back to chats">
           <ArrowLeft size={20} />
         </button>
-        <button className="chat-head-who" onClick={() => useUI.getState().togglePanel("info")} aria-label="Show conversation details">
+        <button inert={selecting} className="chat-head-who" onClick={() => useUI.getState().togglePanel("info")} aria-label="Show conversation details">
           <ConversationAvatar conv={conv} peer={peer} size={44} online={conv.type === "direct" && Boolean(online[peer?._id])} />
           <span>
             <h2>{conversationTitle(conv, me)}</h2>
             <small className={`status tone-${status.tone || "plain"}`}>{status.text}</small>
           </span>
         </button>
-        <div className="chat-head-actions">
+        <div inert={selecting} className="chat-head-actions">
           <button className="icon-btn" onClick={() => useUI.getState().togglePanel("search")} aria-pressed={panel === "search"} aria-label="Search in conversation" title="Search">
             <Search size={19} />
           </button>

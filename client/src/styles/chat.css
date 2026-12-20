@@ -8,6 +8,7 @@
 }
 
 .chat-head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -130,6 +131,7 @@
    and prepending older pages doesn't move what you're reading. */
 .messages {
   height: 100%;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column-reverse;
 }
@@ -143,6 +145,14 @@
   place-items: center;
   padding: 16px;
   color: var(--text-3);
+}
+/* Only for waits long enough to notice. */
+.messages-loading {
+  animation: fade-in 200ms 350ms both;
+}
+/* The first page, when it had to be waited for. */
+.messages-inner.arrived {
+  animation: fade-in 160ms var(--ease);
 }
 .chat-start {
   text-align: center;
@@ -193,6 +203,7 @@
 
 /* ================= Messages ================= */
 .msg {
+  position: relative;
   display: flex;
   align-items: flex-end;
   gap: 8px;
@@ -775,15 +786,80 @@
   transform: none;
   pointer-events: auto;
 }
+/* On touch screens, and once something is selected, the bar over the header has the actions. */
+.selecting .msg-actions {
+  display: none;
+}
+.selecting .msg {
+  cursor: pointer;
+}
 @media (hover: none) {
-  .msg:hover .msg-actions {
-    opacity: 0;
-    pointer-events: none;
+  .msg-actions {
+    display: none;
   }
-  .msg:focus-within .msg-actions {
-    opacity: 1;
-    pointer-events: auto;
+  .msg {
+    touch-action: pan-y pinch-zoom; /* sideways is ours: pull to reply */
+    user-select: none;
+    -webkit-touch-callout: none;
   }
+}
+
+/* Selected messages */
+.msg.selected::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -1px -40px; /* from edge to edge */
+  background: color-mix(in srgb, var(--iris) 20%, transparent);
+}
+.select-bar {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 14px 0 12px;
+  border-radius: inherit;
+  background: var(--paper);
+}
+.select-bar strong {
+  flex: 1;
+  min-width: 0;
+  padding-left: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-15, 15px);
+}
+.msg-react.menu {
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  display: flex;
+}
+.msg.has-avatar .msg-react {
+  left: 40px;
+}
+.msg.out .msg-react {
+  left: auto;
+  right: 0;
+}
+
+/* Pulled to the right to reply */
+.pull-reply {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--iris);
+  color: #fff;
+  opacity: 0;
 }
 /* No room beside the bubble on phones / in the thread panel: float above it instead */
 .thread .msg-actions,
@@ -934,6 +1010,7 @@
 /* ================= Composer ================= */
 .composer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* never wider than the chat */
   gap: 8px;
   padding: 10px 16px 16px;
   border-top: 1px solid var(--line);
@@ -1281,4 +1358,12 @@ button.file-card {
 }
 .key-banner span {
   flex: 1;
+}
+
+@media (hover: none) {
+  /* Blurring under sticky labels makes Android repaint them while scrolling. */
+  .day-divider span {
+    background: var(--paper);
+    backdrop-filter: none;
+  }
 }

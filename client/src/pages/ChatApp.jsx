@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Lightbox } from "../components/common/Lightbox";
 import { NavRail } from "../components/NavRail";
@@ -12,7 +12,7 @@ import { ContactsPanel } from "../components/sidebar/ContactsPanel";
 import { ProfilePanel } from "../components/sidebar/ProfilePanel";
 import { SavedPanel } from "../components/saved/SavedPanel";
 import { SettingsPanel } from "../components/sidebar/SettingsPanel";
-import { useMediaQuery, WIDE } from "../hooks/useMediaQuery";
+import { MOBILE, useMediaQuery, WIDE } from "../hooks/useMediaQuery";
 import { useRealtime } from "../hooks/useRealtime";
 import { useChat, wasRemoved } from "../store/chat";
 import { usePads } from "../store/pads";
@@ -47,15 +47,18 @@ export default function ChatApp() {
   const threadRootId = useUI((s) => s.threadRootId);
   const padFull = useUI((s) => s.padFull);
   const wide = useMediaQuery(WIDE);
+  const covered = useMediaQuery(MOBILE) && Boolean(conversationId); // on phones the chat lies over the list
 
   useEffect(() => {
     useChat
       .getState()
       .loadConversations()
+      .then(() => useChat.getState().preloadRecent())
       .catch((err) => toast.error("Couldn't load your chats", err.message));
   }, []);
 
-  useEffect(() => {
+  // Before painting, so a chat appears complete (unread line, panels) in one step.
+  useLayoutEffect(() => {
     if (!loaded) return;
     const chat = useChat.getState();
     if (conversationId && !exists) {
@@ -79,8 +82,8 @@ export default function ChatApp() {
 
   return (
     <div className="shell topo" data-view={conversationId ? "chat" : "list"} data-panel={showPanel ? panel : "none"} data-full={padFull}>
-      <NavRail />
-      <section className="pane list-pane" aria-label="Sidebar">
+      <NavRail inert={covered} />
+      <section className="pane list-pane" aria-label="Sidebar" inert={covered}>
         {SECTIONS[section]?.() ?? <ChatList />}
       </section>
       <main className="pane chat-pane">

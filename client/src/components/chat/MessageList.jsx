@@ -4,6 +4,7 @@ import { formatDay, sameDay } from "../../lib/format";
 import { receiptMarks, receiptStatus } from "../../lib/receipts";
 import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
+import { useSelection } from "../../store/selection";
 import { UserAvatar } from "../common/Avatar";
 import { MessageBubble } from "./MessageBubble";
 
@@ -78,10 +79,12 @@ export function MessageList({ conv }) {
   const jumpTo = useChat((s) => s.jumpTo);
   const unreadFrom = useChat((s) => s.unreadFrom[conv._id]);
   const typingMap = useChat((s) => s.typing[conv._id]);
+  const selecting = useSelection((s) => s.key === conv._id && s.ids.length > 0);
   const scroller = useRef(null);
   const [atBottom, setAtBottom] = useState(true);
   const [newBelow, setNewBelow] = useState(0);
   const [flash, setFlash] = useState(null);
+  const waited = useRef(!bucket?.loaded);
 
   const items = bucket?.items ?? [];
   const isGroup = conv.type === "group";
@@ -146,8 +149,8 @@ export function MessageList({ conv }) {
 
   return (
     <div className="messages-wrap">
-      <div className="messages scroll" ref={scroller} onScroll={onScroll} role="log" aria-label="Messages" aria-live="polite">
-        <div className="messages-inner">
+      <div className={`messages scroll ${selecting ? "selecting" : ""}`} ref={scroller} onScroll={onScroll} role="log" aria-label="Messages" aria-live="polite">
+        <div className={`messages-inner ${waited.current && bucket?.loaded ? "arrived" : ""}`}>
           {bucket?.loading && (
             <div className="messages-loading">
               <LoaderCircle size={20} className="spinner" />

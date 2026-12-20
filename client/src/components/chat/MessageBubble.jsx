@@ -1,11 +1,14 @@
-import { Ban, Bookmark, Copy, Ellipsis, Lock, MessageSquareReply, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, ShieldAlert, Smile, Trash2, X } from "lucide-react";
-import { memo, useRef, useState } from "react";
+import { Ban, Ellipsis, Lock, MessageSquareReply, Pin, Plus, Reply, RotateCcw, ShieldAlert, Smile, Trash2, X } from "lucide-react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
+import { useMessageGestures } from "../../hooks/useMessageGestures";
 import { useClosedReason } from "../../lib/access";
 import { formatRelative, formatTime } from "../../lib/format";
+import { messageActions } from "../../lib/message-actions";
 import { messagePreview } from "../../lib/preview";
 import { isEmojiOnly, linkify } from "../../lib/text";
 import { useChat } from "../../store/chat";
-import { sourceOf, useSaved } from "../../store/saved";
+import { sourceOf } from "../../store/saved";
+import { clearSelection, isSelectable, useSelection } from "../../store/selection";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 import { UserAvatar } from "../common/Avatar";
@@ -47,8 +50,8 @@ function ReplyQuote({ reply, me, onJump }) {
   );
 }
 
-function ReactionPicker({ anchor, onClose, onPick }) {
-  const [full, setFull] = useState(false);
+function ReactionPicker({ anchor, onClose, onPick, startFull = false }) {
+  const [full, setFull] = useState(startFull);
   return (
     <Popover anchor={anchor} onClose={onClose} placement="top-start" className={full ? "menu emoji-pop" : "menu reaction-pop"} role="dialog">
       {full ? (
@@ -66,6 +69,32 @@ function ReactionPicker({ anchor, onClose, onPick }) {
         </>
       )}
     </Popover>
+  );
+}
+
+/** Quick reactions at the one selected message: above it if there's room, else below. */
+function SelectedReactions({ bubble, onPick, onMore }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const b = bubble.current.getBoundingClientRect();
+    const view = el.closest(".scroll").getBoundingClientRect();
+    const above = b.top - el.offsetHeight - 6;
+    const below = b.bottom + 6;
+    const top = above >= view.top + 6 ? above : below + el.offsetHeight <= view.bottom - 6 ? below : view.top + 6;
+    el.style.top = `${top - el.offsetParent.getBoundingClientRect().top}px`;
+  }, [bubble]);
+  return (
+    <div ref={ref} className="msg-react menu reaction-pop" role="toolbar" aria-label="React">
+      {QUICK_REACTIONS.map((e) => (
+        <button key={e} onClick={() => onPick(e)} aria-label={`React with ${e}`}>
+          {e}
+        </button>
+      ))}
+      <button onClick={(e) => onMore(e.currentTarget)} aria-label="More reactions" className="more">
+        <Plus size={18} />
+      </button>
+    </div>
   );
 }
 
@@ -92,6 +121,15 @@ export const MessageBubble = memo(function MessageBubble({
   const bubbleRef = useRef(null);
   const closed = Boolean(useClosedReason(convId));
   const chat = useChat.getState;
+  const interactive = isSelectable(m);
+  const selected = useSelection((s) => s.key === composerKey && s.ids.includes(m._id));
+  const alone = useSelection((s) => s.key === composerKey && s.ids.length === 1 && s.ids[0] === m._id);
+  const { body, icon, pulling, rowProps, bubbleProps } = useMessageGestures({
+    id: m._id,
+    composerKey,
+    enabled: interactive,
+    onReply: closed ? null : () => chat().setReply(composerKey, m),
+  });
 
   if (m.kind === "system") {
     return (
@@ -105,36 +143,21 @@ export const MessageBubble = memo(function MessageBubble({
 
   const emojiOnly = !m.deleted && !m.attachments.length && !m.replyTo && isEmojiOnly(m.text);
   const mediaOnly = !m.text && m.attachments.length > 0 && m.attachments.every((a) => a.kind === "image");
-  const interactive = !m.deleted && !m.locked && !m.pending && !m.failed;
   const react = (emoji) => {
     setReactAnchor(null);
+    clearSelection();
     chat()
       .toggleReaction(m, emoji)
       .catch((e) => toast.error("Reaction not saved", e.message));
   };
   const jump = () => m.replyTo?.createdAt && chat().jumpToMessage(convId, m.replyTo);
 
+  const actions = messageActions(m, { me, convId, composerKey, inThread, closed, pinned, canPin });
   const menuItems = [
-    mine && m.text && !closed && { icon: Pencil, label: "Edit", onClick: () => chat().setEditing(composerKey, m) },
-    canPin && !inThread && !closed && {
-      icon: pinned ? PinOff : Pin,
-      label: pinned ? "Unpin" : "Pin message",
-      onClick: () =>
-        chat()
-          .togglePin(m)
-          .then((on) => toast.success(on ? "Message pinned" : "Message unpinned"))
-          .catch((e) => toast.error("Couldn't change the pin", e.message)),
-    },
-    !emojiOnly && {
-      icon: Bookmark,
-      label: "Save",
-      onClick: () => useSaved.getState().saveFromChat({ attachments: m.attachments, text: m.text, source: sourceOf(m, convId) }),
-    },
-    m.text && {
-      icon: Copy,
-      label: "Copy text",
-      onClick: () => navigator.clipboard?.writeText(m.text).then(() => toast.success("Copied to clipboard")),
-    },
+    actions.edit,
+    actions.pin,
+    actions.save,
+    actions.copy,
     (mine || canModerate) && { divider: true },
     (mine || canModerate) && { icon: Trash2, label: "Delete for everyone", danger: true, onClick: () => setConfirm(true) },
   ];
@@ -154,9 +177,16 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <div
       id={`m-${m._id}`}
-      className={`msg ${mine ? "out" : "in"} ${isGroup && !mine ? "has-avatar" : ""} ${first ? "first" : ""} ${last ? "last" : ""} ${highlight ? "flash" : ""} ${m.pending ? "pending" : ""}`}
+      className={`msg ${mine ? "out" : "in"} ${isGroup && !mine ? "has-avatar" : ""} ${first ? "first" : ""} ${last ? "last" : ""} ${highlight ? "flash" : ""} ${m.pending ? "pending" : ""} ${selected ? "selected" : ""}`}
+      aria-selected={selected || undefined}
+      {...rowProps}
     >
-      <div className="msg-body">
+      {pulling && (
+        <span ref={icon} className="pull-reply" aria-hidden="true">
+          <Reply size={17} />
+        </span>
+      )}
+      <div className="msg-body" ref={body}>
         {isGroup && !mine && first && <span className="msg-name">{m.sender?.displayName}</span>}
         <div className="msg-line">
           {isGroup && !mine && <div className="msg-avatar">{last && <UserAvatar user={m.sender} size={32} />}</div>}
@@ -164,6 +194,7 @@ export const MessageBubble = memo(function MessageBubble({
             ref={bubbleRef}
             className={`bubble ${emojiOnly ? "emoji-only" : ""} ${mediaOnly ? "media-only" : ""} ${m.deleted || m.locked ? "deleted" : ""}`}
             tabIndex={0}
+            {...bubbleProps}
           >
             {m.deleted ? (
               <p className="msg-text">
@@ -195,6 +226,7 @@ export const MessageBubble = memo(function MessageBubble({
             )}
           </div>
 
+          {alone && !closed && <SelectedReactions bubble={bubbleRef} onPick={react} onMore={setReactAnchor} />}
           {interactive && (
             <div className="msg-actions" role="toolbar" aria-label="Message actions">
               {!closed && (
@@ -202,13 +234,13 @@ export const MessageBubble = memo(function MessageBubble({
                   <button className="icon-btn sm" onClick={(e) => setReactAnchor(e.currentTarget)} aria-label="Add reaction" title="React">
                     <Smile size={17} />
                   </button>
-                  <button className="icon-btn sm" onClick={() => chat().setReply(composerKey, m)} aria-label="Reply" title="Reply">
+                  <button className="icon-btn sm" onClick={actions.reply.onClick} aria-label="Reply" title="Reply">
                     <Reply size={17} />
                   </button>
                 </>
               )}
               {!inThread && !closed && (
-                <button className="icon-btn sm" onClick={() => useUI.getState().openThread(m._id)} aria-label="Reply in thread" title="Reply in thread">
+                <button className="icon-btn sm" onClick={actions.thread.onClick} aria-label="Reply in thread" title="Reply in thread">
                   <MessageSquareReply size={17} />
                 </button>
               )}
@@ -249,7 +281,7 @@ export const MessageBubble = memo(function MessageBubble({
       </div>
 
       {menu && <Menu anchor={menu} onClose={() => setMenu(null)} items={menuItems} placement={mine ? "bottom-end" : "bottom-start"} />}
-      {reactAnchor && <ReactionPicker anchor={reactAnchor} onClose={() => setReactAnchor(null)} onPick={react} />}
+      {reactAnchor && <ReactionPicker anchor={reactAnchor} onClose={() => setReactAnchor(null)} onPick={react} startFull={reactAnchor.classList.contains("more")} />}
       {confirm && (
         <Confirm
           title="Delete this message?"
