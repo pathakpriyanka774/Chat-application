@@ -38,8 +38,7 @@ export default function UnlockPage() {
           <header>
             <h1>Unlock your messages</h1>
             <p>
-              Signed in as <strong>{user?.displayName}</strong>. Your messages are end-to-end encrypted, so this device needs your password to read
-              them.
+              Signed in as <strong>{user?.displayName}</strong>. Enter your password to open your messages on this device.
             </p>
           </header>
           <label className="field">

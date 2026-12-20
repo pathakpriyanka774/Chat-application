@@ -4,6 +4,7 @@ import { uploadFile } from "../../lib/api";
 import { useAuth } from "../../store/auth";
 import { toast } from "../../store/toast";
 import { UserAvatar } from "../common/Avatar";
+import { OrganizationSection } from "./OrganizationSection";
 
 export function ProfilePanel() {
   const user = useAuth((s) => s.user);
@@ -47,7 +48,7 @@ export function ProfilePanel() {
       <header className="side-head">
         <h1>Profile</h1>
       </header>
-      <form className="side-scroll scroll profile" onSubmit={save}>
+      <div className="side-scroll scroll profile">
         <div className="profile-hero topo">
           <div className="profile-photo">
             <UserAvatar user={user} size={104} />
@@ -64,24 +65,27 @@ export function ProfilePanel() {
             </button>
           )}
         </div>
-        <label className="field">
-          <span>Name</span>
-          <input className="input" value={values.displayName} maxLength={40} onChange={(e) => setValues((v) => ({ ...v, displayName: e.target.value }))} />
-        </label>
-        <label className="field">
-          <span>
-            About <small className="counter">{values.bio.length}/160</small>
-          </span>
-          <textarea className="input" rows={3} maxLength={160} value={values.bio} placeholder="A line about you" onChange={(e) => setValues((v) => ({ ...v, bio: e.target.value }))} />
-        </label>
-        <label className="field">
-          <span>Email</span>
-          <input className="input" value={user.email} readOnly disabled />
-        </label>
-        <button className="btn btn-primary btn-block" disabled={!dirty || busy || !values.displayName.trim()}>
-          {busy && <LoaderCircle size={17} className="spinner" />} Save changes
-        </button>
-      </form>
+        <form className="stack" onSubmit={save}>
+          <label className="field">
+            <span>Name</span>
+            <input className="input" value={values.displayName} maxLength={40} onChange={(e) => setValues((v) => ({ ...v, displayName: e.target.value }))} />
+          </label>
+          <label className="field">
+            <span>
+              About <small className="counter">{values.bio.length}/160</small>
+            </span>
+            <textarea className="input" rows={3} maxLength={160} value={values.bio} placeholder="A line about you" onChange={(e) => setValues((v) => ({ ...v, bio: e.target.value }))} />
+          </label>
+          <label className="field">
+            <span>Email</span>
+            <input className="input" value={user.email} readOnly disabled />
+          </label>
+          <button className="btn btn-primary btn-block" disabled={!dirty || busy || !values.displayName.trim()}>
+            {busy && <LoaderCircle size={17} className="spinner" />} Save changes
+          </button>
+        </form>
+        <OrganizationSection />
+      </div>
     </div>
   );
 }

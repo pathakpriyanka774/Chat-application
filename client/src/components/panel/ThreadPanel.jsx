@@ -1,5 +1,6 @@
 import { LoaderCircle, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { useClosedReason } from "../../lib/access";
 import { plural } from "../../lib/format";
 import { receiptMarks, receiptStatus } from "../../lib/receipts";
 import { useAuth } from "../../store/auth";
@@ -13,6 +14,7 @@ export function ThreadPanel({ conversationId, rootId }) {
   const me = useAuth((s) => s.user._id);
   const conv = useChat((s) => s.conversations[conversationId]);
   const thread = useChat((s) => s.threads[rootId]);
+  const closed = useClosedReason(conversationId);
   const scroller = useRef(null);
   const names = useParticipantNames(conv);
   const marks = useMemo(() => receiptMarks(conv, me), [conv, me]);
@@ -76,7 +78,7 @@ export function ThreadPanel({ conversationId, rootId }) {
           </>
         )}
       </div>
-      {thread?.root && !thread.root.deleted && (
+      {thread?.root && !thread.root.deleted && !closed && (
         <Composer convId={conversationId} threadRoot={rootId} composerKey={key} placeholder="Reply in thread…" />
       )}
     </div>

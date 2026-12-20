@@ -2,6 +2,8 @@ import { CheckCheck, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useAuth } from "../store/auth";
+import { toast } from "../store/toast";
+import { useUI } from "../store/ui";
 import "../styles/auth.css";
 
 const USERNAME = /^[a-zA-Z0-9_.]{3,20}$/;
@@ -18,6 +20,8 @@ function validate(mode, v) {
   if (!/^\S+@\S+\.\S+$/.test(v.email)) e.email = "Enter a valid email address";
   if (v.password.length < 8) e.password = "Use at least 8 characters";
   else if (v.password.length > 128) e.password = "Use at most 128 characters";
+  if (v.side === "join" && !v.organizationCode.trim()) e.organizationCode = "Enter the invite code you were given";
+  if (v.side === "create" && v.organizationName.trim().length < 2) e.organizationName = "Enter the organization's name";
   return e;
 }
 
@@ -54,11 +58,19 @@ function Story() {
   );
 }
 
+/** Sign-up: which people this account is for. */
+const SIDES = [
+  ["none", "None", "Anyone on ChitChat can find and message you. You can make your account private in your profile."],
+  ["join", "Join", "Only people in the organization can find and message you."],
+  ["create", "Create", "You'll get an invite code for your people. Only they can find and message you."],
+];
+
 export default function AuthPage({ mode }) {
   const isLogin = mode === "login";
   const login = useAuth((s) => s.login);
   const register = useAuth((s) => s.register);
-  const [values, setValues] = useState({ identifier: "", password: "", displayName: "", username: "", email: "" });
+  const [values, setValues] = useState({ identifier: "", password: "", displayName: "", username: "", email: "", organizationCode: "", organizationName: "" });
+  const [side, setSide] = useState("none");
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -72,7 +84,7 @@ export default function AuthPage({ mode }) {
 
   async function submit(e) {
     e.preventDefault();
-    const found = validate(mode, values);
+    const found = validate(mode, { ...values, side });
     setErrors(found);
     setFormError("");
     if (Object.keys(found).length) return;
@@ -81,7 +93,16 @@ export default function AuthPage({ mode }) {
       if (isLogin) await login(values.identifier.trim(), values.password);
       else {
         const { displayName, username, email, password } = values;
-        await register({ displayName: displayName.trim(), username: username.trim(), email: email.trim(), password });
+        const organization = {
+          none: {},
+          join: { organizationCode: values.organizationCode.trim() },
+          create: { organizationName: values.organizationName.trim() },
+        }[side];
+        await register({ displayName: displayName.trim(), username: username.trim(), email: email.trim(), password, ...organization });
+        if (side === "create") {
+          useUI.getState().setSection("profile"); // where the invite code is
+          toast.success(`${values.organizationName.trim()} is ready`, "Share the invite code in your profile with your people.");
+        }
       }
     } catch (err) {
       const field = err.details?.[0]?.path;
@@ -152,10 +173,26 @@ export default function AuthPage({ mode }) {
             {errors.password && <em className="field-error">{errors.password}</em>}
             {!isLogin && !errors.password && (
               <small className="field-hint">
-                Your password also unlocks your end-to-end encrypted messages. If you forget it, your message history can't be recovered.
+                Keep it somewhere safe. If you forget it, your messages can't be recovered.
               </small>
             )}
           </label>
+
+          {!isLogin && (
+            <fieldset className="auth-side">
+              <legend>Organization</legend>
+              <div className="segmented" role="radiogroup" aria-label="Organization">
+                {SIDES.map(([id, label]) => (
+                  <button key={id} type="button" role="radio" aria-checked={side === id} aria-selected={side === id} onClick={() => setSide(id)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {side === "join" && field("organizationCode", "Invite code", { autoComplete: "off", maxLength: 40, placeholder: "ABCDE-12345", autoFocus: true })}
+              {side === "create" && field("organizationName", "Organization name", { autoComplete: "organization", maxLength: 60, autoFocus: true })}
+              <small className="field-hint">{SIDES.find(([id]) => id === side)[2]}</small>
+            </fieldset>
+          )}
 
           {formError && (
             <p className="auth-error" role="alert">
@@ -165,7 +202,7 @@ export default function AuthPage({ mode }) {
 
           <button className="btn btn-primary btn-block auth-submit" disabled={busy}>
             {busy && <LoaderCircle size={18} className="spinner" />}
-            {busy ? (isLogin ? "Unlocking your messages…" : "Creating your keys…") : isLogin ? "Log in" : "Create account"}
+            {busy ? (isLogin ? "Logging in…" : "Creating your account…") : isLogin ? "Log in" : "Create account"}
           </button>
 
           <p className="auth-switch">

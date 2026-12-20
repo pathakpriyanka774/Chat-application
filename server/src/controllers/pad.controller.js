@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Pad, PadUpdate, updateId, updatesOf } from "../models/Pad.js";
 import { PUBLIC_USER_FIELDS, toPublicUser, User } from "../models/User.js";
+import { assertCanWrite } from "../services/access.js";
 import { loadConversationForMember } from "../services/chat.service.js";
 import { canEditPad, deletePads, loadPad, ownsPad } from "../services/pads.js";
 import { emitToPad, emitToUser, evictFromPad } from "../socket/index.js";
@@ -59,6 +60,7 @@ export async function list(req, res) {
 
 export async function create(req, res) {
   const { conv } = await loadConversationForMember(req.params.id, req.userId);
+  await assertCanWrite(conv, req.userId);
   const { ref, head, key } = req.body;
   if (key.recipient !== req.userId) throw badRequest("Invalid key");
   if ((await Pad.countDocuments({ conversation: conv._id, owner: req.userId })) >= MAX_PADS) {
@@ -84,9 +86,10 @@ export async function get(req, res) {
 
 /** PATCH /pads/:id — owner only: title, who can see it, who can write in it. */
 export async function update(req, res) {
-  const { pad: before, members } = await loadPad(req.params.id, req.userId);
+  const { pad: before, members, conv } = await loadPad(req.params.id, req.userId);
   if (!ownsPad(before, req.userId)) throw forbidden("Only the owner can change this notepad's settings");
   const { head, shared, editors, keys } = req.body;
+  if (shared ?? before.shared) await assertCanWrite(conv, req.userId);
 
   const $set = {};
   if (head) $set.head = head;
@@ -120,8 +123,9 @@ export async function remove(req, res) {
 
 /** POST /pads/:id/updates — store one encrypted change and pass it on to everyone watching. */
 export async function addUpdate(req, res) {
-  const { pad } = await loadPad(req.params.id, req.userId);
+  const { pad, conv } = await loadPad(req.params.id, req.userId);
   if (!canEditPad(pad, req.userId)) throw forbidden("You can only view this notepad");
+  if (pad.shared) await assertCanWrite(conv, req.userId);
   const { e2ee } = req.body;
   const size = e2ee.ct.length;
   // The access check is repeated here so that it can't change between the check and the write.

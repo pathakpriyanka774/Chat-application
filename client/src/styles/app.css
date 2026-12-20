@@ -560,3 +560,79 @@
 .chat-item.menu-open .chat-row:not([aria-current="true"]) {
   background: var(--paper-2);
 }
+
+/* ---------- Organization and privacy ---------- */
+.contacts-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 20px 10px;
+  color: var(--text-3);
+  font-size: var(--fs-12);
+}
+.contacts-scope svg {
+  flex: none;
+}
+.org-card {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--iris-wash);
+  color: var(--iris-text);
+}
+.org-card svg {
+  flex: none;
+  margin-top: 1px;
+}
+.org-card strong,
+.org-card small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.org-card small {
+  margin-top: 2px;
+  font-size: var(--fs-12);
+  line-height: 1.45;
+}
+.org-code {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  background: var(--paper-2);
+}
+.org-code small {
+  color: var(--text-3);
+  font-size: var(--fs-12);
+}
+.org-code strong {
+  flex: 1;
+  padding-left: 8px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.org-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.composer-closed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px 20px calc(18px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--fs-13);
+  line-height: 1.45;
+}
+.composer-closed svg {
+  flex: none;
+}
+.profile > .org-section {
+  padding: 0;
+}

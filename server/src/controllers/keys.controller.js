@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Conversation } from "../models/Conversation.js";
 import { ConversationKey } from "../models/ConversationKey.js";
 import { User } from "../models/User.js";
+import { assertCanWrite } from "../services/access.js";
 import { broadcastConversation, loadConversationForMember } from "../services/chat.service.js";
 import { badRequest, conflict, isObjectId } from "../utils/http.js";
 
@@ -61,6 +62,7 @@ export async function forConversation(req, res) {
  */
 export async function rotate(req, res) {
   const { conv } = await loadConversationForMember(req.params.id, req.userId);
+  await assertCanWrite(conv, req.userId);
   const { epoch, entries } = req.body;
 
   const memberIds = conv.participants.map((p) => String(p.user));

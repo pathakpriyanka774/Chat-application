@@ -16,10 +16,11 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | Voice messages | Record in the browser, waveform playback, 1×/1.5×/2× speed |
 | Files | Images (grid and lightbox), PDFs, docs, audio, video, with upload progress, paste and drag-and-drop |
 | Pinned messages | Pin bar in the header that cycles through pins; list in the info panel |
-| End-to-end encryption | Messages, photos, files and voice notes are encrypted in the browser; safety numbers, "verified" contacts and key-change warnings ([details](#end-to-end-encryption)) |
+| End-to-end encryption | Messages, photos, files and voice notes are encrypted in the browser, without any setup or wording in the app ([details](#end-to-end-encryption)) |
 | Search | Conversation list and people search; search inside a chat (runs in the browser, on decrypted messages) with highlighted matches |
 | Groups | Create, rename, describe, set a photo; admins add/remove members and promote/demote; system messages for changes |
 | Chat actions | Hover a chat (or tap ⋮ on touch screens) to pin, mute or delete it. **Delete for me** hides a direct chat and its history for you only, and it comes back, empty, if they write again; in a group it means leaving. **Delete for everyone** removes the chat, messages, keys and files for every member (either person in a direct chat; admins only in a group) |
+| Organizations and privacy | Sign up on your own (the default), join an organization with its invite code, or create one. People in an organization find and message only each other. Without one, your account is public unless you make it private in your profile ([details](#who-can-reach-whom)) |
 | Saved | A private, encrypted place for files, photos, videos, audio, links and notes. Choose Save on any message, use the bookmark in shared media, or drag things in from a chat or your computer. Drag them back onto a chat, or choose Send to chat. Items can have your own note, a collection and a pin, and link back to the original message |
 | Notepad | A page beside any chat where you type, draw or dictate. Private until you turn on **Show to…**; then it appears in the other person's chat window and follows you live. Let people edit, and you write on it together. Send it to the chat as a picture or text, or save a copy to Saved |
 | Info panel | Profile or group info, shared Media / Files / Links / Voice with counts, members, mute, pin, clear history |
@@ -165,6 +166,19 @@ npm --prefix server run migrate:legacy
 
 The migration groups old messages into one direct conversation per pair of users and keeps the original timestamps. It is safe to run more than once. Once you've checked the result, you can drop the old `messages` collection.
 
+## Who can reach whom
+
+| Account | Who can find and message it |
+| --- | --- |
+| No organization (default) | Everyone else without an organization |
+| No organization, private | Only people who already have a direct chat with it. It can still start chats itself |
+| In an organization | Only people in the same organization |
+
+- **Joining needs the invite code.** The person who creates an organization owns it, sees the code in their profile, can replace it, and can remove people. If the owner leaves, the longest-standing account takes over.
+- **Groups belong to the side they were created on.** Leaving an organization, or being removed, also means leaving its groups.
+- **Chats that cross the border become read-only** for both people when one of them joins or leaves an organization. Nothing is deleted.
+- The server enforces all of this in `server/src/services/access.js`; the clients only hide what wouldn't work.
+
 ## End-to-end encryption
 
 Everything is built on the browser's WebCrypto API, with no extra crypto libraries. The same module, `e2ee-core.js`, runs in the browser and in Node (the seed script and tests use it). There are two identical copies, one per deploy root, and a test fails if they drift apart.
@@ -185,7 +199,7 @@ Everything is built on the browser's WebCrypto API, with no extra crypto librari
 
 **Each message** is encrypted with AES-256-GCM. The conversation, sender and epoch are bound in as associated data, so the server can't move a message to another chat or change who it's from. Each message is also signed by its sender. The encrypted payload holds the text and the private part of every attachment: its file name, type, dimensions, waveform, and the file's own key. Each file is encrypted with its own key before upload, and the server stores it as `application/octet-stream`.
 
-**Checking who you're talking to.** Every direct chat shows a 60-digit safety number in the info panel. If it matches on both screens, no one is intercepting your messages. You can then mark the contact as verified. The app remembers each contact's key the first time it sees it ("trust on first use") and warns you if that key ever changes.
+**Checking who you're talking to.** The app remembers each contact's key the first time it sees it ("trust on first use") and warns you if that key ever changes.
 
 ### What the server can still see
 
@@ -246,7 +260,9 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | POST | `/auth/password` | Change password (new auth secret, salt and re-encrypted key vault) |
 | GET | `/keys` | My wrapped conversation keys, with their creators' signing keys |
 | GET / POST | `/conversations/:id/keys[?epoch]` | Fetch or publish a conversation key epoch (one signed copy per member) |
-| GET / PATCH | `/users`, `/users/me` | Directory search, update profile |
+| GET / PATCH | `/users`, `/users/me` | Search the people I can reach, update profile and privacy |
+| POST | `/organization`, `/organization/join`, `/organization/leave` | Create, join with an invite code, leave |
+| POST / DELETE | `/organization/code`, `/organization/people/:userId` | New invite code, remove someone (owner) |
 | POST | `/uploads` | Upload one file (`file` field), returns an attachment descriptor |
 | GET | `/conversations` | My conversations with unread counts |
 | POST | `/conversations/direct`, `/conversations/group` | Open a direct chat, create a group |
@@ -267,4 +283,4 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | POST | `/pads/:id/updates`, `/pads/:id/merge` | Store an encrypted change; replace older changes with one (editors) |
 | POST | `/pads/:id/ask` | Ask the owner for edit access |
 
-Socket events from the server: `message:new`, `message:updated`, `conversation:new|updated|removed`, `receipt`, `delivered:all`, `typing`, `presence`, `presence:init`, `user:updated`. The client sends `typing` and `read`.
+Socket events from the server: `message:new`, `message:updated`, `conversation:new|updated|removed`, `receipt`, `delivered:all`, `typing`, `presence`, `presence:init`, `user:updated`, `account:updated`. The client sends `typing` and `read`.

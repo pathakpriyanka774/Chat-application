@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Conversation } from "../models/Conversation.js";
 import { Message } from "../models/Message.js";
+import { assertCanWrite } from "../services/access.js";
 import {
   assertCurrentEpoch,
   broadcastConversation,
@@ -104,6 +105,7 @@ export async function list(req, res) {
 
 export async function send(req, res) {
   const { conv } = await loadConversationForMember(req.params.id, req.userId);
+  await assertCanWrite(conv, req.userId);
   const { e2ee, hasLinks, attachments, replyTo, threadRoot, clientId } = req.body;
   const message = await createMessage({
     conv,
@@ -122,6 +124,7 @@ export async function edit(req, res) {
   const { msg, conv } = await loadOwnedContext(req.params.id, req.userId);
   if (String(msg.sender) !== req.userId || msg.kind !== "user") throw forbidden("You can only edit your own messages");
   if (msg.deletedAt) throw badRequest("This message was deleted");
+  await assertCanWrite(conv, req.userId);
   assertCurrentEpoch(conv, req.userId, req.body.e2ee);
   msg.e2ee = req.body.e2ee;
   msg.hasLinks = req.body.hasLinks;
@@ -157,8 +160,9 @@ export async function remove(req, res) {
 
 /** Toggle my reaction with this emoji. */
 export async function react(req, res) {
-  const { msg } = await loadOwnedContext(req.params.id, req.userId);
+  const { msg, conv } = await loadOwnedContext(req.params.id, req.userId);
   if (msg.deletedAt || msg.kind === "system") throw badRequest("You can't react to this message");
+  await assertCanWrite(conv, req.userId);
   const { emoji } = req.body;
   const mine = msg.reactions.findIndex((r) => r.emoji === emoji && String(r.user) === req.userId);
   if (mine >= 0) {
@@ -179,6 +183,7 @@ export async function togglePin(req, res) {
   const { msg, conv, me } = await loadOwnedContext(req.params.id, req.userId);
   if (conv.type === "group" && me.role !== "admin") throw forbidden("Only group admins can pin messages");
   if (msg.deletedAt || msg.kind === "system" || msg.threadRoot) throw badRequest("This message can't be pinned");
+  await assertCanWrite(conv, req.userId);
 
   const pinned = conv.pinnedMessages.some((id) => String(id) === String(msg._id));
   if (!pinned && conv.pinnedMessages.length >= MAX_PINS) throw badRequest(`You can pin up to ${MAX_PINS} messages`);

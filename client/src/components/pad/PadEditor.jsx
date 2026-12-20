@@ -378,7 +378,7 @@ export function PadEditor({ pad, isNew, onBack }) {
       {confirm === "voice" && (
         <Confirm
           title="Write by voice?"
-          body="Your browser turns speech into text with its maker's online service (Google's in Chrome). What you say while the mic is on goes there, outside ChitChat's encryption. The written text is encrypted as usual."
+          body="Your browser turns speech into text with its maker's online service (Google's in Chrome). What you say while the mic is on is sent there."
           confirmLabel="Turn on the mic"
           danger={false}
           onClose={() => setConfirm(null)}

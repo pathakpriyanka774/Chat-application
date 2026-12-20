@@ -18,7 +18,7 @@ export const myIdentity = () => me;
 
 export async function ensureSupported() {
   if (!(await core.isSupported())) {
-    throw new ApiError(0, "This browser can't do end-to-end encryption. Please update it (Chrome 137+, Firefox 130+, Safari 17+).");
+    throw new ApiError(0, "This browser is too old for ChitChat. Please update it (Chrome 137+, Firefox 130+, Safari 17+).");
   }
 }
 
@@ -407,10 +407,3 @@ export async function openPadEnvelope(ref, key, kind, { by, signPub, e2ee }) {
 
 export const toBase64 = core.b64;
 export const fromBase64 = core.unb64;
-
-/* -------------------------------------------------------- verification */
-
-export function safetyNumber(other) {
-  if (!me || !other?.publicKeys) return Promise.resolve(null);
-  return core.safetyNumber({ id: me.id, publicKeys: me.publicKeys }, { id: other._id, publicKeys: other.publicKeys });
-}

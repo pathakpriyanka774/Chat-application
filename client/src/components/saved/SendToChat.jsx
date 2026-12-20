@@ -1,6 +1,7 @@
 import { Search } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import { closedReason } from "../../lib/access";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, sortConversations, useChat } from "../../store/chat";
 import { useSaved } from "../../store/saved";
@@ -10,13 +11,14 @@ import { Modal } from "../common/Modal";
 /** Pick a chat; the item is added to its message box, ready to review and send. */
 export function SendToChat({ items, onClose }) {
   const navigate = useNavigate();
-  const me = useAuth((s) => s.user._id);
+  const user = useAuth((s) => s.user);
+  const me = user._id;
   const conversations = useChat((s) => s.conversations);
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query.trim().toLowerCase());
   const list = useMemo(
-    () => sortConversations(conversations).filter((c) => !q || conversationTitle(c, me).toLowerCase().includes(q)),
-    [conversations, q, me]
+    () => sortConversations(conversations).filter((c) => !closedReason(c, user) && (!q || conversationTitle(c, me).toLowerCase().includes(q))),
+    [conversations, q, me, user]
   );
   return (
     <Modal title="Send to chat" onClose={onClose} width={420}>

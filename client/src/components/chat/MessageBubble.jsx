@@ -1,5 +1,6 @@
 import { Ban, Bookmark, Copy, Ellipsis, Lock, MessageSquareReply, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, ShieldAlert, Smile, Trash2, X } from "lucide-react";
 import { memo, useRef, useState } from "react";
+import { useClosedReason } from "../../lib/access";
 import { formatRelative, formatTime } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
 import { isEmojiOnly, linkify } from "../../lib/text";
@@ -89,6 +90,7 @@ export const MessageBubble = memo(function MessageBubble({
   const [reactAnchor, setReactAnchor] = useState(null);
   const [confirm, setConfirm] = useState(false);
   const bubbleRef = useRef(null);
+  const closed = Boolean(useClosedReason(convId));
   const chat = useChat.getState;
 
   if (m.kind === "system") {
@@ -113,8 +115,8 @@ export const MessageBubble = memo(function MessageBubble({
   const jump = () => m.replyTo?.createdAt && chat().jumpToMessage(convId, m.replyTo);
 
   const menuItems = [
-    mine && m.text && { icon: Pencil, label: "Edit", onClick: () => chat().setEditing(composerKey, m) },
-    canPin && !inThread && {
+    mine && m.text && !closed && { icon: Pencil, label: "Edit", onClick: () => chat().setEditing(composerKey, m) },
+    canPin && !inThread && !closed && {
       icon: pinned ? PinOff : Pin,
       label: pinned ? "Unpin" : "Pin message",
       onClick: () =>
@@ -140,7 +142,7 @@ export const MessageBubble = memo(function MessageBubble({
   const meta = (
     <span className="msg-meta">
       {m.verified === false && !m.locked && (
-        <ShieldAlert size={12} className="sig-warn" aria-label="Sender signature didn't verify" title="This message's signature didn't verify. It may not be from who it says." />
+        <ShieldAlert size={12} className="sig-warn" aria-label="Sender not confirmed" title="This message may not be from who it says." />
       )}
       {m.editedAt && !m.deleted && <span className="edited">edited</span>}
       {pinned && <Pin size={11} aria-label="Pinned" />}
@@ -170,7 +172,7 @@ export const MessageBubble = memo(function MessageBubble({
             ) : m.locked ? (
               <p className="msg-text">
                 <Lock size={14} />
-                {m.locked === "no-key" ? " This message was encrypted before this device could read it" : " This message couldn't be decrypted"} {meta}
+                {m.locked === "no-key" ? " This message was sent before you could read this chat" : " This message can't be opened"} {meta}
               </p>
             ) : (
               <>
@@ -195,13 +197,17 @@ export const MessageBubble = memo(function MessageBubble({
 
           {interactive && (
             <div className="msg-actions" role="toolbar" aria-label="Message actions">
-              <button className="icon-btn sm" onClick={(e) => setReactAnchor(e.currentTarget)} aria-label="Add reaction" title="React">
-                <Smile size={17} />
-              </button>
-              <button className="icon-btn sm" onClick={() => chat().setReply(composerKey, m)} aria-label="Reply" title="Reply">
-                <Reply size={17} />
-              </button>
-              {!inThread && (
+              {!closed && (
+                <>
+                  <button className="icon-btn sm" onClick={(e) => setReactAnchor(e.currentTarget)} aria-label="Add reaction" title="React">
+                    <Smile size={17} />
+                  </button>
+                  <button className="icon-btn sm" onClick={() => chat().setReply(composerKey, m)} aria-label="Reply" title="Reply">
+                    <Reply size={17} />
+                  </button>
+                </>
+              )}
+              {!inThread && !closed && (
                 <button className="icon-btn sm" onClick={() => useUI.getState().openThread(m._id)} aria-label="Reply in thread" title="Reply in thread">
                   <MessageSquareReply size={17} />
                 </button>

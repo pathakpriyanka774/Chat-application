@@ -24,6 +24,9 @@ const userSchema = new mongoose.Schema(
     bio: { type: String, trim: true, maxlength: 160, default: "" },
     avatar: { type: String, default: "" },
     lastSeen: { type: Date, default: Date.now },
+    // Who can find and message this account: see services/access.js.
+    organization: { type: mongoose.Schema.Types.ObjectId, ref: "Organization", default: null, index: true },
+    isPrivate: { type: Boolean, default: false },
     // Legacy (2023) fields: base64 SVG avatars from multiavatar
     isAvatarImageSet: { type: Boolean, select: false },
     avatarImage: { type: String, default: "" },
@@ -39,7 +42,7 @@ const userSchema = new mongoose.Schema(
 );
 
 /** Fields safe to expose to other users. */
-export const PUBLIC_USER_FIELDS = "username displayName bio avatar avatarImage lastSeen publicKeys";
+export const PUBLIC_USER_FIELDS = "username displayName bio avatar avatarImage lastSeen publicKeys organization";
 
 export function toPublicUser(u) {
   if (!u) return null;
@@ -51,6 +54,7 @@ export function toPublicUser(u) {
     bio: u.bio || "",
     avatar: u.avatar || (u.avatarImage ? `data:image/svg+xml;base64,${u.avatarImage}` : ""),
     lastSeen: u.lastSeen,
+    orgId: u.organization ? String(u.organization) : null,
     publicKeys: u.publicKeys?.dh ? { dh: u.publicKeys.dh, sign: u.publicKeys.sign } : null,
   };
 }
@@ -59,6 +63,7 @@ export function toSelfUser(u) {
   return {
     ...toPublicUser(u),
     email: u.email,
+    isPrivate: Boolean(u.isPrivate),
     createdAt: u.createdAt,
     kdf: u.kdf?.salt ? { salt: u.kdf.salt, iterations: u.kdf.iterations } : null,
     keyVault: u.keyVault?.ct ? { iv: u.keyVault.iv, ct: u.keyVault.ct } : null,

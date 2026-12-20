@@ -9,14 +9,12 @@ import {
   Image as ImageIcon,
   Link2,
   LoaderCircle,
-  Lock,
   LogOut,
   Mic,
   Pencil,
   Phone,
   Pin,
   Search,
-  ShieldAlert,
   ShieldCheck,
   ShieldOff,
   Trash2,
@@ -28,7 +26,7 @@ import {
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, uploadFile } from "../../lib/api";
-import { fileUrl, openMessages, safetyNumber } from "../../lib/e2ee";
+import { fileUrl, openMessages } from "../../lib/e2ee";
 import { dragSource } from "../../lib/drag";
 import { formatLastSeen, formatListTime, hostOf, plural } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
@@ -37,7 +35,6 @@ import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
 import { sourceOf, useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
-import { trustOf, useTrust } from "../../store/trust";
 import { useUI } from "../../store/ui";
 import { Avatar, ConversationAvatar, UserAvatar } from "../common/Avatar";
 import { SecureImage } from "../common/SecureImage";
@@ -115,7 +112,7 @@ function SearchSection({ conv, query, setQuery, autoFocus, afterJump }) {
       </label>
       {!results && progress?.searching && (
         <p className="panel-hint">
-          <Lock size={13} /> Searching on this device… {progress.scanned} messages checked
+          Searching… {progress.scanned} messages checked
         </p>
       )}
       {results && (
@@ -339,91 +336,6 @@ function PinnedSection({ conv }) {
   );
 }
 
-function SafetyNumber({ peer }) {
-  const [code, setCode] = useState(null);
-  useEffect(() => {
-    let live = true;
-    safetyNumber(peer).then((c) => live && setCode(c));
-    return () => {
-      live = false;
-    };
-  }, [peer]);
-  if (!code) return null;
-  const groups = code.match(/.{5}/g);
-  return (
-    <div className="safety-number" aria-label={`Safety number ${groups.join(" ")}`}>
-      {groups.map((g, i) => (
-        <span key={i}>{g}</span>
-      ))}
-    </div>
-  );
-}
-
-/**
- * How this chat is protected, and the tools to check it: the safety number (compare it in
- * person or on a call; if it matches, nobody in between can read your messages) and a
- * warning if a contact's key has changed since you first talked.
- */
-function EncryptionSection({ conv, peer, me }) {
-  const records = useTrust((s) => s.records);
-  const isGroup = conv.type === "group";
-  const others = conv.participants.map((p) => p.user).filter((u) => u._id !== me);
-  const changed = others.filter((u) => trustOf(records, u) === "changed");
-  const state = peer ? trustOf(records, peer) : null;
-  const missingKeys = others.filter((u) => !u.publicKeys);
-
-  return (
-    <section className="panel-section">
-      <h3 className="panel-label">Encryption</h3>
-      <p className="e2ee-note">
-        <Lock size={15} />
-        <span>
-          Messages, photos, files and voice notes are end-to-end encrypted.{" "}
-          {isGroup ? `Only the ${conv.participants.length} members can read them.` : `Only you and ${peer?.displayName} can read them.`} Not even
-          ChitChat's server can.
-        </span>
-      </p>
-      {missingKeys.length > 0 && (
-        <p className="panel-hint">
-          {missingKeys.map((u) => u.displayName).join(", ")} {missingKeys.length > 1 ? "haven't" : "hasn't"} set up encryption yet and will see new
-          messages once they sign in again.
-        </p>
-      )}
-      {changed.map((u) => (
-        <div key={u._id} className="e2ee-warning" role="alert">
-          <ShieldAlert size={17} />
-          <span>
-            <strong>{u.displayName}'s security code changed.</strong> This can mean someone is intercepting messages. Compare the safety number
-            with them before trusting it.
-          </span>
-          <button className="btn btn-ghost btn-sm" onClick={() => useTrust.getState().accept(u._id)}>
-            Accept
-          </button>
-        </div>
-      ))}
-      {peer?.publicKeys && state !== "changed" && (
-        <>
-          <p className="panel-hint">Compare this number with {peer.displayName} in person or on a call. If it matches on both phones, your chat is secure.</p>
-          <SafetyNumber peer={peer} />
-          <div className="setting-row">
-            <span>
-              <strong>{state === "verified" ? "Verified" : "Mark as verified"}</strong>
-              <small>{state === "verified" ? "You compared safety numbers" : "After the numbers match"}</small>
-            </span>
-            <button
-              role="switch"
-              className="switch"
-              aria-checked={state === "verified"}
-              aria-label="Mark as verified"
-              onClick={() => useTrust.getState().setVerified(peer, state !== "verified")}
-            />
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
 function Members({ conv, me, isAdmin }) {
   const navigate = useNavigate();
   const online = useChat((s) => s.online);
@@ -463,7 +375,7 @@ function Members({ conv, me, isAdmin }) {
               <button
                 className="member"
                 disabled={self}
-                onClick={async () => navigate(`/c/${await useChat.getState().openDirect(p.user._id)}`)}
+                onClick={() => act(async () => navigate(`/c/${await useChat.getState().openDirect(p.user._id)}`))}
                 title={self ? undefined : `Message ${p.user.displayName}`}
               >
                 <UserAvatar user={p.user} size={38} online={!self && Boolean(online[p.user._id])} />
@@ -671,7 +583,6 @@ export function InfoPanel({ conversationId }) {
             <PinnedSection conv={conv} />
             <SharedSection conv={conv} />
             {isGroup && <Members conv={conv} me={me} isAdmin={isAdmin} />}
-            <EncryptionSection conv={conv} peer={isGroup ? null : peer} me={me} />
             <section className="panel-section">
               <h3 className="panel-label">Preferences</h3>
               <div className="setting-row">

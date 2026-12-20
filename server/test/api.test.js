@@ -17,6 +17,7 @@ const base = process.env.TEST_MONGO_URL || "mongodb://127.0.0.1:27017";
 process.env.MONGO_URL = `${base.replace(/\/$/, "")}/chitchat_test_${process.pid}`;
 process.env.JWT_SECRET = "test-secret-" + "x".repeat(32);
 process.env.NODE_ENV = "test";
+process.env.TRUST_PROXY = "1"; // so every test client can have its own address
 
 const { connectDB } = await import("../src/config/db.js");
 const { createApp } = await import("../src/app.js");
@@ -30,13 +31,16 @@ let baseUrl;
 const sockets = [];
 const KDF = { iterations: 100_000 }; // the server's minimum; keeps the suite fast
 
-/** Tiny client with its own cookie jar and its own end-to-end keys. */
+let addresses = 0;
+
+/** Tiny client with its own cookie jar, address and end-to-end keys. */
 function client() {
   let cookie = "";
+  const address = `10.0.${addresses >> 8}.${addresses++ & 255}`;
   const call = async (method, path, body, { form } = {}) => {
     const res = await fetch(baseUrl + path, {
       method,
-      headers: { ...(cookie && { cookie }), ...(body && !form && { "content-type": "application/json" }) },
+      headers: { "x-forwarded-for": address, ...(cookie && { cookie }), ...(body && !form && { "content-type": "application/json" }) },
       body: form ?? (body ? JSON.stringify(body) : undefined),
     });
     const set = res.headers.get("set-cookie");
@@ -64,7 +68,7 @@ function client() {
   };
 
   /** Register the way the browser does: derived secret + sealed private keys. */
-  c.register = async ({ username, email, password = "password123", displayName }) => {
+  c.register = async ({ username, email, password = "password123", displayName, ...organization }) => {
     const kdf = { ...e2ee.newKdfParams(), ...KDF };
     const { authSecret, vaultKey } = await e2ee.deriveAccountKeys(password, kdf);
     const id = await e2ee.generateIdentity();
@@ -76,6 +80,7 @@ function client() {
       kdf,
       publicKeys: id.publicKeys,
       keyVault: await e2ee.sealVault(vaultKey, id.secret),
+      ...organization,
     });
     if (r.status === 201) {
       c.id = r.body.user._id;
@@ -890,6 +895,118 @@ describe("socket tickets", () => {
     sockets.push(bad);
     const err = await once(bad, "connect_error");
     assert.equal(err.message, "unauthorized");
+  });
+});
+
+describe("organizations and private accounts", () => {
+  const [boss, staff, temp, outsider, hidden] = [client(), client(), client(), client(), client()];
+  const names = async (c, search = "") => (await c.get(`/api/users?limit=100&search=${search}`)).body.users.map((u) => u.username);
+  const openWith = (c, other) => c.post("/api/conversations/direct", { userId: other.id });
+  let code;
+
+  before(async () => {
+    const r = await boss.register({ username: "acmeboss", email: "boss@acme.dev", organizationName: "Acme Labs" });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.deepEqual([r.body.user.organization.name, r.body.user.organization.isOwner], ["Acme Labs", true]);
+    code = r.body.user.organization.code;
+    await outsider.register({ username: "outsider", email: "out@test.dev" });
+    await hidden.register({ username: "hiddenone", email: "hidden@test.dev" });
+  });
+
+  test("joining needs the invite code, and only the owner sees it", async () => {
+    const wrong = await staff.register({ username: "acmestaff", email: "staff@acme.dev", organizationCode: "AAAAA-AAAAA" });
+    assert.equal(wrong.status, 400);
+    assert.equal(wrong.body.details[0].path, "organizationCode");
+    const both = await staff.register({ username: "acmestaff", email: "staff@acme.dev", organizationCode: code, organizationName: "Other" });
+    assert.equal(both.status, 400);
+    const taken = await staff.register({ username: "acmestaff", email: "staff@acme.dev", organizationName: "acme labs" });
+    assert.deepEqual([taken.status, taken.body.details[0].path], [409, "organizationName"]);
+
+    const r = await staff.register({ username: "acmestaff", email: "staff@acme.dev", organizationCode: ` ${code.toLowerCase().replace("-", " ")} ` });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.deepEqual(Object.keys(r.body.user.organization).sort(), ["_id", "isOwner", "name"]);
+    assert.equal((await staff.post("/api/organization/code")).status, 403);
+    assert.equal((await staff.del(`/api/organization/people/${boss.id}`)).status, 403);
+  });
+
+  test("no organization is the default, and the sides don't see each other", async () => {
+    assert.equal((await outsider.get("/api/auth/me")).body.user.organization, null);
+    assert.deepEqual(await names(boss), ["acmestaff"]);
+    assert.deepEqual(await names(outsider, "acme"), []);
+    assert.ok((await names(outsider)).includes("hiddenone"));
+    assert.equal((await outsider.get(`/api/users/${boss.id}`)).status, 404);
+    assert.equal((await boss.get(`/api/users/${outsider.id}`)).status, 404);
+  });
+
+  test("the sides can't start chats or groups with each other", async () => {
+    assert.equal((await openWith(outsider, boss)).status, 404);
+    assert.equal((await openWith(boss, outsider)).status, 404);
+    assert.equal((await outsider.post("/api/conversations/group", { name: "Mix", memberIds: [hidden.id, boss.id] })).status, 400);
+    const group = (await boss.post("/api/conversations/group", { name: "Acme", memberIds: [staff.id] })).body.conversation;
+    assert.equal(group.orgId, (await boss.get("/api/auth/me")).body.user.organization._id);
+    assert.equal((await boss.post(`/api/conversations/${group._id}/members`, { userIds: [outsider.id] })).status, 400);
+    assert.equal((await staff.send(group._id, "inside")).status, 201);
+  });
+
+  test("a private account is found only by people it already chats with", async () => {
+    assert.equal((await hidden.patch("/api/users/me", { isPrivate: true })).body.user.isPrivate, true);
+    assert.ok(!(await names(outsider)).includes("hiddenone"));
+    assert.equal((await openWith(outsider, hidden)).status, 404);
+    assert.equal((await outsider.post("/api/conversations/group", { name: "Mix", memberIds: [hidden.id] })).status, 400);
+    // It can start a chat itself, and from then on that person can reach it.
+    const chat = (await openWith(hidden, outsider)).body.conversation;
+    assert.equal((await outsider.send(chat._id, "hello")).status, 201);
+    assert.ok((await names(outsider)).includes("hiddenone"));
+    assert.ok(!(await names(alice)).includes("hiddenone"));
+  });
+
+  test("joining later closes chats with outsiders for writing, on both sides and for every kind of write", async () => {
+    await temp.register({ username: "tempworker", email: "temp@test.dev" });
+    const chat = (await openWith(temp, outsider)).body.conversation;
+    const sent = await outsider.send(chat._id, "before");
+    const sealed = await outsider.seal(chat._id, { t: "after" });
+    const told = once(outsider.socket(), "user:updated", (u) => u._id === temp.id);
+    await new Promise((r) => setTimeout(r, 200));
+
+    const r = await temp.post("/api/organization/join", { code });
+    assert.equal(r.body.user.organization.name, "Acme Labs");
+    assert.equal((await told).orgId, r.body.user.organization._id);
+    assert.equal((await temp.post("/api/organization/join", { code })).status, 409);
+    assert.equal((await temp.post("/api/organization", { name: "Second" })).status, 409);
+
+    assert.equal((await outsider.post(`/api/conversations/${chat._id}/messages`, { e2ee: sealed })).status, 403);
+    assert.equal((await outsider.patch(`/api/messages/${sent.body.message._id}`, { e2ee: sealed })).status, 403);
+    assert.equal((await temp.post(`/api/messages/${sent.body.message._id}/reactions`, { emoji: "👍" })).status, 403);
+    assert.equal((await temp.post(`/api/messages/${sent.body.message._id}/pin`)).status, 403);
+    assert.equal((await temp.get(`/api/conversations/${chat._id}/messages`)).body.items.length, 1); // still readable
+    assert.deepEqual((await names(boss)).sort(), ["acmestaff", "tempworker"]);
+  });
+
+  test("someone removed loses the organization, its people and its groups", async () => {
+    const group = (await boss.post("/api/conversations/group", { name: "Project", memberIds: [temp.id, staff.id] })).body.conversation;
+    const direct2 = (await openWith(temp, boss)).body.conversation;
+    const s = temp.socket();
+    await connected(s);
+    const told = once(s, "account:updated");
+    assert.equal((await boss.del(`/api/organization/people/${temp.id}`)).status, 204);
+    const event = await told;
+    assert.deepEqual([event.removedFrom, event.user.organization], ["Acme Labs", null]);
+    assert.equal((await temp.get(`/api/conversations/${group._id}`)).status, 404);
+    assert.equal((await temp.get("/api/users?search=acme")).body.users.length, 0);
+    assert.equal((await boss.get(`/api/conversations/${direct2._id}`)).status, 200);
+    assert.equal((await boss.post(`/api/conversations/${direct2._id}/keys`, { epoch: 1, entries: [{ recipient: boss.id, epk: "a", iv: "a", ct: "a", sig: "a" }] })).status, 403);
+
+    // The old code stops working once the owner replaces it.
+    const next = (await boss.post("/api/organization/code")).body.user.organization.code;
+    assert.notEqual(next, code);
+    assert.equal((await temp.post("/api/organization/join", { code })).status, 400);
+  });
+
+  test("when the owner leaves someone else takes over; an empty organization goes", async () => {
+    assert.equal((await boss.post("/api/organization/leave")).body.user.organization, null);
+    assert.equal((await staff.get("/api/auth/me")).body.user.organization.isOwner, true);
+    assert.equal((await staff.post("/api/organization/leave")).status, 200);
+    assert.equal((await boss.post("/api/organization", { name: "ACME Labs" })).status, 201);
   });
 });
 

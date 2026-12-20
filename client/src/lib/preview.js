@@ -6,7 +6,7 @@ export function messagePreview(m, me) {
   if (m.deleted) return "Message deleted";
   const who = m.sender?._id === me ? "You" : m.sender?.displayName || "Someone";
   if (m.kind === "system") return `${who} ${m.text}`;
-  if (m.locked) return "🔒 Encrypted message";
+  if (m.locked) return "Message can't be opened";
   const a = m.attachments?.[0] ?? m.attachment;
   if (m.text) return m.text;
   if (!a) return "";

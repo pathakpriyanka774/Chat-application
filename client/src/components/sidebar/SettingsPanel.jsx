@@ -44,7 +44,7 @@ function PasswordForm() {
         setBusy(false);
       }}
     >
-      <p className="panel-hint">Your messages stay readable: your encryption keys are re-locked with the new password on this device.</p>
+      <p className="panel-hint">All your messages stay available after the change.</p>
       <label className="field">
         <span>Current password</span>
         <input className="input" type="password" autoComplete="current-password" value={values.currentPassword} onChange={(e) => setValues((v) => ({ ...v, currentPassword: e.target.value }))} />

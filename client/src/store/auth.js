@@ -108,6 +108,14 @@ export const useAuth = create((set, get) => ({
     return user;
   },
 
+  createOrganization: async (name) => set({ user: (await api("/organization", { method: "POST", body: { name } })).user }),
+  joinOrganization: async (code) => set({ user: (await api("/organization/join", { method: "POST", body: { code } })).user }),
+  leaveOrganization: async () => set({ user: (await api("/organization/leave", { method: "POST" })).user }),
+  renewInviteCode: async () => set({ user: (await api("/organization/code", { method: "POST" })).user }),
+
+  /** Changed elsewhere: in another tab, or by the organization's owner. */
+  accountUpdated: (user) => set((s) => (s.user?._id === user._id ? { user } : s)),
+
   expire() {
     const id = get().user?._id;
     disconnectSocket();

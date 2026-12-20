@@ -6,6 +6,7 @@ import { ConversationKey } from "../models/ConversationKey.js";
 import { Message } from "../models/Message.js";
 import { Pad } from "../models/Pad.js";
 import { PUBLIC_USER_FIELDS, User } from "../models/User.js";
+import { assertCanWrite, organizationOf, reachableBy } from "../services/access.js";
 import {
   broadcastConversation,
   createSystemMessage,
@@ -70,11 +71,12 @@ export async function get(req, res) {
 export async function openDirect(req, res) {
   const { userId } = req.body;
   if (userId === req.userId) throw badRequest("You can't start a chat with yourself");
-  if (!(await User.exists({ _id: userId }))) throw notFound("User not found");
 
   const directKey = directKeyFor(req.userId, userId);
   let conv = await Conversation.findOne({ directKey });
   let created = false;
+  // A private account, or one on the other side of an organization, looks like no account.
+  if (!conv && !(await User.exists({ $and: [{ _id: userId }, await reachableBy(req.userId)] }))) throw notFound("You can't message this person");
   if (!conv) {
     try {
       conv = await Conversation.create({
@@ -97,7 +99,7 @@ export async function openDirect(req, res) {
 export async function createGroup(req, res) {
   const { name, description, memberIds, avatar } = req.body;
   const ids = [...new Set(memberIds.filter((id) => id !== req.userId))];
-  const found = await User.countDocuments({ _id: { $in: ids } });
+  const found = await User.countDocuments({ $and: [{ _id: { $in: ids } }, await reachableBy(req.userId)] });
   if (found !== ids.length) throw badRequest("Some members could not be found");
 
   const conv = await Conversation.create({
@@ -106,6 +108,7 @@ export async function createGroup(req, res) {
     description,
     avatar,
     createdBy: req.userId,
+    organization: await organizationOf(req.userId),
     participants: [{ user: req.userId, role: "admin" }, ...ids.map((user) => ({ user }))],
   });
   await notifyNewConversation(conv, [req.userId, ...ids]);
@@ -116,6 +119,7 @@ export async function createGroup(req, res) {
 export async function updateGroup(req, res) {
   const { conv, me } = await loadConversationForMember(req.params.id, req.userId);
   requireGroupAdmin(conv, me);
+  await assertCanWrite(conv, req.userId);
   const { name, description, avatar } = req.body;
   if (name !== undefined && name !== conv.name) {
     conv.name = name;
@@ -131,10 +135,11 @@ export async function updateGroup(req, res) {
 export async function addMembers(req, res) {
   const { conv, me } = await loadConversationForMember(req.params.id, req.userId);
   requireGroupAdmin(conv, me);
+  await assertCanWrite(conv, req.userId);
   const existing = new Set(conv.participants.map(uidOf));
   const ids = [...new Set(req.body.userIds)].filter((id) => !existing.has(id));
   if (!ids.length) throw badRequest("Those users are already members");
-  const users = await User.find({ _id: { $in: ids } }, { displayName: 1, username: 1 }).lean();
+  const users = await User.find({ $and: [{ _id: { $in: ids } }, await reachableBy(req.userId)] }, { displayName: 1, username: 1 }).lean();
   if (users.length !== ids.length) throw badRequest("Some users could not be found");
 
   // New members start from now: earlier messages were encrypted before they joined.
@@ -161,7 +166,7 @@ export async function removeMember(req, res) {
   res.status(204).end();
 }
 
-async function removeFromGroup(conv, targetId, actorId) {
+export async function removeFromGroup(conv, targetId, actorId) {
   const leaving = targetId === actorId;
   const targetUser = await User.findById(targetId, { displayName: 1, username: 1 }).lean();
   conv.participants = conv.participants.filter((p) => uidOf(p) !== targetId);

@@ -74,6 +74,7 @@ export function toSharedConversationDTO(c) {
     description: c.description || "",
     avatar: c.avatar || "",
     createdBy: id(c.createdBy),
+    orgId: id(c.organization),
     participants: (c.participants || []).map(toParticipantDTO),
     pinnedMessages: (c.pinnedMessages || []).map(id),
     lastMessageAt: c.lastMessageAt,

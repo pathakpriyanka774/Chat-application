@@ -4,6 +4,7 @@ import * as auth from "../controllers/auth.controller.js";
 import * as keys from "../controllers/keys.controller.js";
 import * as conversations from "../controllers/conversation.controller.js";
 import * as messages from "../controllers/message.controller.js";
+import * as organizations from "../controllers/organization.controller.js";
 import * as pads from "../controllers/pad.controller.js";
 import * as saved from "../controllers/saved.controller.js";
 import { uploadFile } from "../controllers/upload.controller.js";
@@ -19,15 +20,13 @@ const authLimiter = limiter(15, 30, "Too many attempts, please try again in a fe
 const writeLimiter = limiter(1, 120, "You're sending messages too fast");
 const uploadLimiter = limiter(5, 60, "Too many uploads, slow down a little");
 
+const perPerson = (windowMin, limit, message) =>
+  rateLimit({ windowMs: windowMin * 60_000, limit, standardHeaders: "draft-8", legacyHeaders: false, keyGenerator: (req) => req.userId, message: { message } });
+
 // A shared page is saved several times a second, so it's counted per person, not per network.
-const padLimiter = rateLimit({
-  windowMs: 60_000,
-  limit: 400,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  keyGenerator: (req) => req.userId,
-  message: { message: "You're changing this notepad too fast" },
-});
+const padLimiter = perPerson(1, 400, "You're changing this notepad too fast");
+// A whole office can be behind one address. Also stops anyone from guessing invite codes.
+const organizationLimiter = perPerson(15, 20, "Too many attempts, please try again in a few minutes");
 
 const router = Router();
 
@@ -49,6 +48,12 @@ router.use(requireAuth);
 router.get("/users", validate(users.listUsersSchema, "query"), users.listUsers);
 router.patch("/users/me", validate(users.updateMeSchema), users.updateMe);
 router.get("/users/:id", users.getUser);
+
+router.post("/organization", organizationLimiter, validate(organizations.createSchema), organizations.create);
+router.post("/organization/join", organizationLimiter, validate(organizations.joinSchema), organizations.join);
+router.post("/organization/leave", organizations.leave);
+router.post("/organization/code", organizationLimiter, organizations.newCode);
+router.delete("/organization/people/:userId", organizations.removePerson);
 
 router.post("/uploads", uploadLimiter, upload.single("file"), uploadFile);
 

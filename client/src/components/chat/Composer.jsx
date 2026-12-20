@@ -330,8 +330,9 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
             <button className="icon-btn" onClick={(e) => setEmojiAnchor(emojiAnchor ? null : e.currentTarget)} aria-label="Insert emoji" title="Emoji">
               <Smile size={19} />
             </button>
+            {/* Sending leaves the focus in the text box, so a phone's keyboard stays open. */}
             {canSend || editing || !recorder.supported ? (
-              <button className="send-btn" onClick={send} disabled={!canSend} aria-label={editing ? "Save edit" : "Send message"}>
+              <button className="send-btn" onMouseDown={(e) => e.preventDefault()} onClick={send} disabled={!canSend} aria-label={editing ? "Save edit" : "Send message"}>
                 {uploading ? <LoaderCircle size={19} className="spinner" /> : <SendHorizontal size={19} />}
               </button>
             ) : (

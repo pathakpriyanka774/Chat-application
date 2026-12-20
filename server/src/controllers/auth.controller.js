@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import mongoose from "mongoose";
 import { z } from "zod";
 import {
   clearSessionCookie,
@@ -9,8 +10,11 @@ import {
   verifyToken,
 } from "../middleware/auth.js";
 import { env } from "../config/env.js";
-import { User, toSelfUser } from "../models/User.js";
+import { Organization } from "../models/Organization.js";
+import { User } from "../models/User.js";
+import { createOrganization, findByCode, selfDTO } from "../services/organizations.js";
 import { badRequest, conflict, unauthorized } from "../utils/http.js";
+import { organizationCode, organizationName } from "./organization.controller.js";
 
 const CI = { locale: "en", strength: 2 }; // case-insensitive username matching
 // Compared against when the user doesn't exist so response time doesn't reveal valid usernames.
@@ -29,16 +33,21 @@ const publicKeys = z.object({ dh: b64url(43, 43), sign: b64url(43, 43) });
 const keyVault = z.object({ iv: b64url(16, 16), ct: b64url(32, 2000) });
 const keyMaterial = { kdf, publicKeys, keyVault };
 
-export const registerSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .regex(/^[a-zA-Z0-9_.]{3,20}$/, "Username must be 3–20 letters, numbers, dots or underscores"),
-  email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address")),
-  password: authSecret,
-  displayName: z.string().trim().max(40).optional(),
-  ...keyMaterial,
-});
+export const registerSchema = z
+  .object({
+    username: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z0-9_.]{3,20}$/, "Username must be 3–20 letters, numbers, dots or underscores"),
+    email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email address")),
+    password: authSecret,
+    displayName: z.string().trim().max(40).optional(),
+    // Join an organization, start one, or neither.
+    organizationCode: organizationCode.optional(),
+    organizationName: organizationName.optional(),
+    ...keyMaterial,
+  })
+  .refine((v) => !(v.organizationCode && v.organizationName), { message: "Join an organization or create one, not both" });
 
 export const preloginSchema = z.object({ identifier: z.string().trim().min(1).max(100) });
 
@@ -73,7 +82,7 @@ export async function prelogin(req, res) {
 }
 
 export async function register(req, res) {
-  const { username, email, password: secret, displayName, kdf, publicKeys, keyVault } = req.body;
+  const { username, email, password: secret, displayName, kdf, publicKeys, keyVault, organizationCode, organizationName } = req.body;
   const [nameTaken, emailTaken] = await Promise.all([
     User.exists({ username }).collation(CI),
     User.exists({ email }),
@@ -81,17 +90,28 @@ export async function register(req, res) {
   if (nameTaken) throw conflict("That username is already taken");
   if (emailTaken) throw conflict("An account with that email already exists");
 
-  const user = await User.create({
-    username,
-    email,
-    displayName: displayName || username,
-    password: await bcrypt.hash(secret, 12),
-    kdf,
-    publicKeys,
-    keyVault,
-  });
+  const _id = new mongoose.Types.ObjectId();
+  const created = organizationName ? await createOrganization(organizationName, _id) : null;
+  const organization = created?._id ?? (organizationCode ? (await findByCode(organizationCode))._id : null);
+  let user;
+  try {
+    user = await User.create({
+      _id,
+      username,
+      email,
+      displayName: displayName || username,
+      password: await bcrypt.hash(secret, 12),
+      organization,
+      kdf,
+      publicKeys,
+      keyVault,
+    });
+  } catch (err) {
+    if (created) await Organization.deleteOne({ _id: created._id }); // don't keep the name without its owner
+    throw err;
+  }
   setSessionCookie(res, user._id);
-  res.status(201).json({ user: toSelfUser(user) });
+  res.status(201).json({ user: await selfDTO(user) });
 }
 
 export async function login(req, res) {
@@ -112,7 +132,7 @@ export async function login(req, res) {
   }
 
   setSessionCookie(res, user._id);
-  res.json({ user: toSelfUser(user) });
+  res.json({ user: await selfDTO(user) });
 }
 
 export function logout(_req, res) {
@@ -126,7 +146,7 @@ export async function me(req, res) {
     clearSessionCookie(res);
     throw unauthorized("Account no longer exists");
   }
-  res.json({ user: toSelfUser(user) });
+  res.json({ user: await selfDTO(user) });
 }
 
 /** Like /me but answers 200 { user: null } for visitors, so the app can boot without an error. */
@@ -134,7 +154,7 @@ export async function session(req, res) {
   const userId = verifyToken(tokenFromRequest(req));
   const user = userId && (await User.findById(userId).lean());
   if (userId && !user) clearSessionCookie(res);
-  res.json({ user: user ? toSelfUser(user) : null });
+  res.json({ user: user ? await selfDTO(user) : null });
 }
 
 export async function changePassword(req, res) {

@@ -151,6 +151,10 @@ export function useRealtime() {
       },
       "saved:changed": (e) => useSaved.getState().applyRemote(e),
       "user:updated": (u) => chat().userUpdated(u),
+      "account:updated": ({ user, removedFrom }) => {
+        useAuth.getState().accountUpdated(user);
+        if (removedFrom) toast.info(`You're no longer in ${removedFrom}`, "You can't reach its people or groups any more.");
+      },
     };
     const attach = (attempt = 0) =>
       connectSocket().then(

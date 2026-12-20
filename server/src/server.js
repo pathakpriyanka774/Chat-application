@@ -2,10 +2,12 @@ import http from "node:http";
 import { createApp } from "./app.js";
 import { connectDB, disconnectDB } from "./config/db.js";
 import { env } from "./config/env.js";
+import { ensureOrganizationIndexes } from "./services/organizations.js";
 import { initSocket } from "./socket/index.js";
 
 async function main() {
   await connectDB();
+  await ensureOrganizationIndexes();
   const server = http.createServer(createApp());
   const io = initSocket(server);
 

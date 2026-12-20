@@ -1,4 +1,4 @@
-import { ArrowDown, LoaderCircle, Lock } from "lucide-react";
+import { ArrowDown, LoaderCircle } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatDay, sameDay } from "../../lib/format";
 import { receiptMarks, receiptStatus } from "../../lib/receipts";
@@ -155,9 +155,6 @@ export function MessageList({ conv }) {
           )}
           {bucket?.loaded && !bucket.hasMore && (
             <div className="chat-start">
-              <p className="e2ee-badge">
-                <Lock size={13} /> Messages and files in this chat are end-to-end encrypted. Only the people in it can read them.
-              </p>
               <p>{items.length ? "This is the beginning of the conversation." : "No messages yet. Say hello!"}</p>
             </div>
           )}

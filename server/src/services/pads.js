@@ -12,9 +12,9 @@ export const canEditPad = (pad, userId) => ownsPad(pad, userId) || (pad.shared &
 export async function loadPad(padId, userId) {
   const pad = isObjectId(padId) ? await Pad.findById(padId).populate({ path: "owner", select: PUBLIC_USER_FIELDS }).lean() : null;
   if (!pad || !(pad.shared || ownsPad(pad, userId))) throw notFound("Notepad not found");
-  const conv = await Conversation.findOne({ _id: pad.conversation, "participants.user": userId }, { "participants.user": 1 }).lean();
+  const conv = await Conversation.findOne({ _id: pad.conversation, "participants.user": userId }, { type: 1, organization: 1, "participants.user": 1 }).lean();
   if (!conv) throw notFound("Notepad not found");
-  return { pad, members: conv.participants.map((p) => String(p.user)) };
+  return { pad, members: conv.participants.map((p) => String(p.user)), conv };
 }
 
 export async function deletePads(filter) {

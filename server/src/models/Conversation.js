@@ -36,6 +36,8 @@ const conversationSchema = new mongoose.Schema(
     description: { type: String, trim: true, maxlength: 300, default: "" },
     avatar: { type: String, default: "" },
     createdBy: { type: ObjectId, ref: "User" },
+    // Groups: the organization they belong to, or none. Direct chats follow their two people.
+    organization: { type: ObjectId, ref: "Organization", default: null },
     participants: { type: [participantSchema], default: [] },
     lastMessage: { type: ObjectId, ref: "Message" },
     lastMessageAt: { type: Date, default: Date.now },

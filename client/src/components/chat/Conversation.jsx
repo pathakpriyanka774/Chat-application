@@ -1,14 +1,15 @@
-import { ArrowLeft, Info, Phone, Pin, Search, ShieldAlert, Upload, Video } from "lucide-react";
+import { ArrowLeft, Building2, Info, Phone, Pin, Search, ShieldAlert, Upload, Video } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { dragPayload, endDrag } from "../../lib/drag";
 import { formatLastSeen } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
+import { useClosedReason } from "../../lib/access";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
 import { useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
-import { trustOf, useTrust } from "../../store/trust";
+import { useTrust } from "../../store/trust";
 import { useUI } from "../../store/ui";
 import { PadBanner, PadButton } from "../pad/PadEntry";
 import { ConversationAvatar } from "../common/Avatar";
@@ -67,20 +68,17 @@ function PinnedBar({ conv }) {
   );
 }
 
-/** Shown when someone's encryption key differs from the one we first saw. */
-function KeyChangeBanner({ conv, me }) {
+/** Shown when a contact's account isn't the one we first saw: someone may be posing as them. */
+function AccountChangedBanner({ conv, me }) {
   const records = useTrust((s) => s.records);
-  const changed = conv.participants.map((p) => p.user).filter((u) => u._id !== me && trustOf(records, u) === "changed");
+  const changed = conv.participants.map((p) => p.user).filter((u) => u._id !== me && records[u._id]?.changed);
   if (!changed.length) return null;
-  const names = changed.map((u) => u.displayName).join(", ");
   return (
     <div className="key-banner" role="alert">
       <ShieldAlert size={17} />
-      <span>
-        {names}'s security code changed. Check the safety number before sharing anything sensitive.
-      </span>
-      <button className="btn btn-ghost btn-sm" onClick={() => useUI.getState().openPanel("info")}>
-        Review
+      <span>{changed.map((u) => u.displayName).join(", ")} may not be who you talked to before. Check it's really them before sharing anything sensitive.</span>
+      <button className="btn btn-ghost btn-sm" onClick={() => changed.forEach((u) => useTrust.getState().accept(u._id))}>
+        It's them
       </button>
     </div>
   );
@@ -97,10 +95,11 @@ export function Conversation({ id }) {
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const peer = useMemo(() => peerOf(conv, me), [conv, me]);
+  const closed = useClosedReason(id);
   const callsSoon = () => toast.info("Calls are coming soon", "For now, send a voice message with the mic button.");
 
   // Files from the computer, or items from Saved.
-  const droppable = (e) => (dragPayload() ? dragPayload().from === "saved" : [...e.dataTransfer.types].includes("Files"));
+  const droppable = (e) => !closed && (dragPayload() ? dragPayload().from === "saved" : [...e.dataTransfer.types].includes("Files"));
   const dragProps = {
     onDragEnter: (e) => {
       if (!droppable(e)) return;
@@ -115,6 +114,7 @@ export function Conversation({ id }) {
     onDragOver: (e) => droppable(e) && e.preventDefault(),
     onDrop: (e) => {
       e.preventDefault();
+      if (closed) return;
       dragDepth.current = 0;
       setDragging(false);
       const saved = dragPayload();
@@ -141,7 +141,7 @@ export function Conversation({ id }) {
           <button className="icon-btn" onClick={() => useUI.getState().togglePanel("search")} aria-pressed={panel === "search"} aria-label="Search in conversation" title="Search">
             <Search size={19} />
           </button>
-          <PadButton conv={conv} />
+          {!closed && <PadButton conv={conv} />}
           <button className="icon-btn" onClick={callsSoon} aria-label="Voice call" title="Voice call">
             <Phone size={19} />
           </button>
@@ -153,11 +153,17 @@ export function Conversation({ id }) {
           </button>
         </div>
       </header>
-      <KeyChangeBanner conv={conv} me={me} />
+      <AccountChangedBanner conv={conv} me={me} />
       <PadBanner convId={id} />
       <PinnedBar conv={conv} />
       <MessageList conv={conv} />
-      <Composer ref={composer} convId={id} composerKey={id} placeholder={`Message ${conv.type === "group" ? conversationTitle(conv, me) : conversationTitle(conv, me).split(" ")[0]}`} />
+      {closed ? (
+        <p className="composer-closed">
+          <Building2 size={17} /> {closed}
+        </p>
+      ) : (
+        <Composer ref={composer} convId={id} composerKey={id} placeholder={`Message ${conv.type === "group" ? conversationTitle(conv, me) : conversationTitle(conv, me).split(" ")[0]}`} />
+      )}
       {dragging && (
         <div className="drop-zone" aria-hidden="true">
           <Upload size={28} />

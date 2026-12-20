@@ -1,33 +1,44 @@
-import { MessageCircle, Search } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Building2, Globe, MessageCircle, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { api } from "../../lib/api";
 import { formatLastSeen } from "../../lib/format";
+import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
 import { toast } from "../../store/toast";
 import { UserAvatar } from "../common/Avatar";
 
+const PAGE = 100; // with more people than this, search finds the rest
+
 export function ContactsPanel() {
+  const me = useAuth((s) => s.user);
   const navigate = useNavigate();
   const online = useChat((s) => s.online);
   const lastSeen = useChat((s) => s.lastSeen);
   const [query, setQuery] = useState("");
   const [users, setUsers] = useState(null);
-  const q = useDeferredValue(query.trim().toLowerCase());
+  const q = query.trim();
 
   useEffect(() => {
-    api("/users?limit=100")
-      .then(({ users }) => setUsers(users))
-      .catch((err) => {
-        setUsers([]);
-        toast.error("Couldn't load contacts", err.message);
-      });
-  }, []);
+    const ctrl = new AbortController();
+    const t = setTimeout(
+      () =>
+        api(`/users${api.qs({ search: q, limit: PAGE })}`, { signal: ctrl.signal })
+          .then(({ users }) => setUsers(users))
+          .catch((err) => {
+            if (err.name === "AbortError") return;
+            setUsers([]);
+            toast.error("Couldn't load contacts", err.message);
+          }),
+      q ? 200 : 0
+    );
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [q, me.orgId]);
 
-  const list = useMemo(() => {
-    const filtered = (users || []).filter((u) => !q || u.displayName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q));
-    return filtered.sort((a, b) => Number(Boolean(online[b._id])) - Number(Boolean(online[a._id])));
-  }, [users, q, online]);
+  const list = useMemo(() => [...(users || [])].sort((a, b) => Number(Boolean(online[b._id])) - Number(Boolean(online[a._id]))), [users, online]);
   const onlineCount = list.filter((u) => online[u._id]).length;
 
   async function open(u) {
@@ -43,9 +54,20 @@ export function ContactsPanel() {
     <div className="side">
       <header className="side-head">
         <h1>
-          Contacts <span className="head-count">{users?.length ?? ""}</span>
+          Contacts <span className="head-count">{users ? (users.length === PAGE ? `${PAGE}+` : users.length) : ""}</span>
         </h1>
       </header>
+      <p className="contacts-scope">
+        {me.organization ? (
+          <>
+            <Building2 size={14} /> People in {me.organization.name}
+          </>
+        ) : (
+          <>
+            <Globe size={14} /> Everyone with a public account
+          </>
+        )}
+      </p>
       <div className="side-tools">
         <label className="search">
           <Search size={17} />
@@ -78,7 +100,7 @@ export function ContactsPanel() {
         {users && !list.length && (
           <div className="empty">
             <h3>{q ? `No one matches “${query.trim()}”` : "No one else is here yet"}</h3>
-            <p>{q ? "Check the spelling or try their username." : "Invite a teammate to create an account."}</p>
+            <p>{q ? "Check the spelling or try their username." : me.organization ? (me.organization.isOwner ? "Share the invite code in your profile with your people." : "People appear here when they join your organization.") : "Invite a friend to create an account."}</p>
           </div>
         )}
       </div>
