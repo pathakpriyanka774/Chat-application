@@ -46,13 +46,24 @@ function Thumb({ item }) {
   );
 }
 
-/** Second line: your own note first, then where it came from. */
+const TITLE_LIMIT = 60;
+
+/** About one line of text, cut at a word. */
+function clip(text, max = TITLE_LIMIT) {
+  const t = (text || "").replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?-]+$/, "")}…`;
+}
+
+/** In the list a note shows its title, or else how it starts. Opening it shows all of it. */
+const rowTitle = (item) => clip(itemTitle(item));
+
+/** Second line: where it came from. A note's own text stays inside it. */
 function subtitle(item) {
   if (item.locked) return "This item couldn't be decrypted";
-  if (item.kind === "note") {
-    const rest = item.title ? item.body : item.body.trim().split("\n").slice(1).join(" ");
-    if (rest.trim()) return rest;
-  } else if (item.body) return item.body;
+  if (item.kind !== "note" && item.body) return clip(item.body, 90);
   if (item.source) return item.source.group ? `${item.source.sender} in ${item.source.chat}` : `From ${item.source.sender}`;
   if (item.kind === "link") return hostOf(item.url);
   return item.att ? formatBytes(item.att.size) : "Note";
@@ -75,17 +86,17 @@ function Row({ item, onOpen, onMenu, menuOpen }) {
   const drag = item.locked ? {} : dragSource(() => ({ from: "saved", items: [item] }));
   return (
     <li className={`saved-item ${menuOpen ? "menu-open" : ""}`} {...drag}>
-      <div className="saved-row" {...pressable(() => !item.locked && onOpen(item))} aria-label={`Open ${itemTitle(item)}`}>
+      <div className="saved-row" {...pressable(() => !item.locked && onOpen(item))} aria-label={`Open ${rowTitle(item)}`}>
         <Thumb item={item} />
         <span className="saved-text">
           <span>
-            <strong>{item.locked ? "Unavailable" : itemTitle(item)}</strong>
+            <strong>{item.locked ? "Unavailable" : rowTitle(item)}</strong>
             <time>{formatListTime(item.createdAt)}</time>
           </span>
           <small>{subtitle(item)}</small>
         </span>
       </div>
-      <button className="chat-more" aria-label={`More options for ${itemTitle(item)}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={(e) => onMenu(item, e.currentTarget)}>
+      <button className="chat-more" aria-label={`More options for ${rowTitle(item)}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={(e) => onMenu(item, e.currentTarget)}>
         <EllipsisVertical size={17} />
       </button>
     </li>

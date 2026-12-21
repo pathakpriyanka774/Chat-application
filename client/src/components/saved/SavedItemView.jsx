@@ -1,5 +1,5 @@
 import { ArrowLeft, Copy, CornerUpRight, Download, ExternalLink, Link2, Pin, PinOff, SendHorizontal, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useFileUrl } from "../../hooks/useFileUrl";
 import { downloadAttachment } from "../../lib/e2ee";
@@ -59,6 +59,17 @@ export function SavedItemView({ item, collections, defaultCollection = "", onClo
   const navigate = useNavigate();
   const note = !item || item.kind === "note";
   const [draft, setDraft] = useState({ title: item?.title || "", body: item?.body || "", collection: item?.collection ?? defaultCollection });
+  // The box grows with the text, so an opened note shows all of it.
+  const bodyRef = useRef(null);
+  useLayoutEffect(() => {
+    const box = bodyRef.current;
+    if (!box) return;
+    const scroller = box.closest(".side-scroll");
+    const top = scroller?.scrollTop; // measuring shrinks the page for a moment: don't let it jump
+    box.style.height = "auto";
+    box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
+    if (scroller) scroller.scrollTop = top;
+  }, [draft.body]);
   const [collection, setCollection] = useState(draft.collection);
   const [state, setState] = useState("idle"); // idle | saving | saved | error
   const [id, setId] = useState(item?._id || null);
@@ -139,8 +150,9 @@ export function SavedItemView({ item, collections, defaultCollection = "", onClo
         <label className="field">
           <span>{note ? "Note" : "Your note"}</span>
           <textarea
+            ref={bodyRef}
             className="input"
-            rows={note ? 10 : 3}
+            rows={note ? 6 : 3}
             value={draft.body}
             onChange={set("body")}
             maxLength={MAX_BODY}

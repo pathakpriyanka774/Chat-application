@@ -200,6 +200,8 @@
   margin: 0;
   padding: 0;
   display: grid;
+  /* Never wider than the list: long names and notes end in "…" instead of pushing the row off screen. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .chat-row {

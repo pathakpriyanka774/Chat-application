@@ -98,6 +98,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* long lines end in "…" instead of widening the row */
   gap: 2px;
 }
 .saved-text > span {
@@ -315,6 +316,8 @@
 }
 .saved-fields textarea {
   line-height: 1.5;
+  resize: none; /* it grows by itself */
+  overflow: hidden;
 }
 .saved-source {
   display: flex;
