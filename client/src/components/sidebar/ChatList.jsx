@@ -245,7 +245,7 @@ export function ChatList({ groupsOnly = false }) {
             )}
             {rest.length > 0 && (
               <>
-                {pinned.length > 0 && <h2 className="side-label">All messages</h2>}
+                {pinned.length > 0 && <h2 className="side-label">All chats</h2>}
                 <ul className="chat-rows">{rest.map(row)}</ul>
               </>
             )}

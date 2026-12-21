@@ -519,6 +519,10 @@
   .rail-foot {
     display: none;
   }
+  /* Typing: the keyboard takes the bottom of the screen, the tab bar steps aside (lib/keyboard.js). */
+  [data-keyboard] .rail {
+    display: none;
+  }
   .profile-head {
     justify-content: flex-start;
     padding-left: 10px;
