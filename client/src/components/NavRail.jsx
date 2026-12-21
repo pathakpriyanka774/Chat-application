@@ -62,7 +62,7 @@ export function NavRail({ inert }) {
           <li key={id}>
             <button
               className={`rail-item ${id === "saved" && fromChat ? (over ? "drop-hint over" : "drop-hint") : ""}`}
-              aria-current={section === id || (phone && id === "settings" && section === "profile") ? "page" : undefined}
+              aria-current={section === id || (id === "chats" && section === "notifications") || (phone && id === "settings" && section === "profile") ? "page" : undefined}
               onClick={() => go(id)}
               {...(id === "saved" && dropProps)}
             >

@@ -11,7 +11,7 @@ export const useUI = create(
       enterToSend: true,
       infoOpen: true, // right panel preference on wide screens
 
-      section: "chats", // chats | contacts | groups | calls | settings | profile
+      section: "chats", // chats | notifications | contacts | groups | calls | saved | settings | profile
       filter: "all", // all | unread | groups
       side: "public", // public | org: which side of a public account in an organization is shown (see lib/access.js)
       panel: null, // null | info | search | thread | pad
@@ -26,6 +26,9 @@ export const useUI = create(
       /** On medium screens a notepad takes the sidebar's place, so picking a section closes it. */
       setSection: (section) => set((s) => (s.panel === "pad" && window.innerWidth < 1360 ? { section, panel: null, padFull: false } : { section })),
       setFilter: (filter) => set({ filter }),
+      /** Signing in or out: the next person starts on their chats, with nothing open. */
+      resetView: () =>
+        set({ section: "chats", filter: "all", panel: null, padId: null, padFull: false, threadRootId: null, lightbox: null }),
       setSide: (side) => set({ side }),
       /** "info" or "search" — also remembers that the user likes the panel open. */
       openPanel: (panel) => set({ panel, infoOpen: true }),

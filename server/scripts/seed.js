@@ -15,6 +15,7 @@ import { env } from "../src/config/env.js";
 import { Conversation, directKeyFor } from "../src/models/Conversation.js";
 import { ConversationKey } from "../src/models/ConversationKey.js";
 import { Organization } from "../src/models/Organization.js";
+import { Notification } from "../src/models/Notification.js";
 import { Pad, PadUpdate } from "../src/models/Pad.js";
 import { SavedItem } from "../src/models/SavedItem.js";
 import { Message } from "../src/models/Message.js";
@@ -225,7 +226,7 @@ const FILES = {
 
 await connectDB();
 if (reset) {
-  await Promise.all([User.deleteMany({}), Conversation.deleteMany({}), Message.deleteMany({}), ConversationKey.deleteMany({}), SavedItem.deleteMany({}), Pad.deleteMany({}), Organization.deleteMany({}), PadUpdate.deleteMany({}), removeAllFiles()]);
+  await Promise.all([User.deleteMany({}), Conversation.deleteMany({}), Message.deleteMany({}), ConversationKey.deleteMany({}), SavedItem.deleteMany({}), Pad.deleteMany({}), Organization.deleteMany({}), PadUpdate.deleteMany({}), Notification.deleteMany({}), removeAllFiles()]);
   console.log("[seed] cleared users, conversations, chat_messages");
 } else if (await User.estimatedDocumentCount()) {
   if (ifEmpty) {

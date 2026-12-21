@@ -4,6 +4,7 @@ import * as auth from "../controllers/auth.controller.js";
 import * as keys from "../controllers/keys.controller.js";
 import * as conversations from "../controllers/conversation.controller.js";
 import * as messages from "../controllers/message.controller.js";
+import * as notifications from "../controllers/notification.controller.js";
 import * as organizations from "../controllers/organization.controller.js";
 import * as pads from "../controllers/pad.controller.js";
 import * as saved from "../controllers/saved.controller.js";
@@ -58,6 +59,11 @@ router.post("/organization/requests/:userId", organizations.approve);
 router.delete("/organization/requests/:userId", organizations.decline);
 router.post("/organization/code", organizationLimiter, organizations.newCode);
 router.delete("/organization/people/:userId", organizations.removePerson);
+
+router.get("/notifications", notifications.list);
+router.post("/notifications/seen", notifications.markSeen);
+router.delete("/notifications", notifications.clear);
+router.delete("/notifications/:id", notifications.remove);
 
 router.post("/uploads", uploadLimiter, upload.single("file"), uploadFile);
 

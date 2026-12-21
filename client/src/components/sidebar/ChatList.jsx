@@ -7,13 +7,14 @@ import { messagePreview } from "../../lib/preview";
 import { receiptMarks, receiptStatus } from "../../lib/receipts";
 import { onSide, useSide } from "../../lib/access";
 import { useAuth } from "../../store/auth";
-import { conversationTitle, peerOf, sortConversations, useChat } from "../../store/chat";
+import { conversationTitle, isStarted, peerOf, sortConversations, useChat } from "../../store/chat";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 import { ConversationAvatar, UserAvatar } from "../common/Avatar";
 import { DeleteChatDialog } from "../common/DeleteChatDialog";
 import { Menu } from "../common/Popover";
 import { Receipt } from "../common/Receipt";
+import { NotificationsButton } from "./NotificationsPanel";
 import { PeoplePicker } from "./PeoplePicker";
 
 const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) {
@@ -128,7 +129,8 @@ export function ChatList({ groupsOnly = false }) {
   const user = useAuth((s) => s.user);
   const side = useSide();
   // Only this side's chats; the switch above shows what's new on the other one.
-  const all = useMemo(() => sortConversations(conversations).filter((c) => onSide(c, user, side)), [conversations, user, side]);
+  const sided = useMemo(() => sortConversations(conversations).filter((c) => onSide(c, user, side)), [conversations, user, side]);
+  const all = useMemo(() => sided.filter(isStarted), [sided]);
   const list = useMemo(
     () =>
       all.filter((c) => {
@@ -181,9 +183,10 @@ export function ChatList({ groupsOnly = false }) {
     <div className="side">
       <header className="side-head">
         <h1>
-          {groupsOnly ? "Groups" : "Messages"} <span className="head-count">{groupsOnly ? list.length : all.length}</span>
+          {groupsOnly ? "Groups" : "Chats"} {loaded && <span className="head-count">{groupsOnly ? list.length : all.length}</span>}
         </h1>
         <div className="side-actions">
+          {!groupsOnly && <NotificationsButton />}
           {!groupsOnly && (
             <button className="icon-btn" onClick={() => setPicker("chat")} aria-label="New chat" title="New chat">
               <SquarePen size={19} />

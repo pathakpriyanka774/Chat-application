@@ -2,7 +2,15 @@ import { create } from "zustand";
 import { api } from "../lib/api";
 import * as e2ee from "../lib/e2ee";
 import { disconnectSocket } from "../lib/socket";
+import { useNotifications } from "./notifications";
 import { useTrust } from "./trust";
+import { useUI } from "./ui";
+
+/** Whoever signs in next starts on their chats, not where the last person left off. */
+function freshStart() {
+  useUI.getState().resetView();
+  useNotifications.getState().reset();
+}
 
 /**
  * Status:
@@ -63,6 +71,7 @@ export const useAuth = create((set, get) => ({
       await e2ee.unlockVault(user, vaultKey);
     }
     useTrust.getState().load(user._id);
+    freshStart();
     set({ user, status: "authed" });
   },
 
@@ -74,6 +83,7 @@ export const useAuth = create((set, get) => ({
     });
     await e2ee.activateFromSecret(user, m.secret);
     useTrust.getState().load(user._id);
+    freshStart();
     set({ user, status: "authed" });
   },
 
@@ -99,6 +109,7 @@ export const useAuth = create((set, get) => ({
     disconnectSocket();
     await e2ee.forget(id);
     useTrust.getState().reset();
+    freshStart();
     set({ user: null, status: "guest" });
   },
 
@@ -124,6 +135,7 @@ export const useAuth = create((set, get) => ({
     disconnectSocket();
     e2ee.forget(id);
     useTrust.getState().reset();
+    freshStart();
     set({ user: null, status: "guest" });
   },
 }));

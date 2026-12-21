@@ -3,6 +3,7 @@ import { Conversation, directKeyFor } from "../models/Conversation.js";
 import { Organization } from "../models/Organization.js";
 import { User, toPublicUser, toSelfUser } from "../models/User.js";
 import { emitToUser } from "../socket/index.js";
+import { handOverRequests, notify, requestKey, settle } from "./notifications.js";
 import { badRequest, conflict } from "../utils/http.js";
 
 const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // nothing that looks like something else
@@ -60,8 +61,14 @@ export async function requestToJoin(userId, org) {
     { $set: { pendingOrganization: org._id, pendingSince: new Date() } },
     { returnDocument: "after" }
   ).lean();
-  if (user) await tellOwner(org._id, { request: { user: toPublicUser(user), organization: org.name } });
+  if (user) await askOwner(user, org);
   return user;
+}
+
+/** A request reaches the owner: live, and in their notifications for when they're back. */
+export async function askOwner(user, org) {
+  await tellOwner(org._id, { request: { user: toPublicUser(user), organization: org.name } });
+  await notify(org.owner, { type: "org.request", key: requestKey(org._id, user._id), actor: user._id, organization: org, state: "pending" });
 }
 
 /** The owner's count of requests changed, maybe because of a new one. */
@@ -99,10 +106,14 @@ export const renewCode = (organizationId) => Organization.updateOne({ _id: organ
 export async function replaceOwner(org, leavingId) {
   if (String(org.owner) !== String(leavingId)) return null;
   const next = await User.findOne({ organization: org._id }, { _id: 1 }).sort({ _id: 1 }).lean();
-  if (next) await Organization.updateOne({ _id: org._id }, { $set: { owner: next._id } });
-  else {
+  if (next) {
+    await Organization.updateOne({ _id: org._id }, { $set: { owner: next._id } });
+    await handOverRequests(org._id, leavingId, next._id);
+    await notify(next._id, { type: "org.owner", actor: leavingId, organization: org });
+  } else {
     await Organization.deleteOne({ _id: org._id });
     await User.updateMany({ pendingOrganization: org._id }, { $set: { pendingOrganization: null, pendingSince: null } });
+    await settle({ type: "org.request", "organization.id": org._id }, "withdrawn");
   }
   return next ? String(next._id) : null;
 }

@@ -8,7 +8,7 @@ import { downloadAttachment } from "../../lib/e2ee";
 import { fileExt, formatBytes, formatListTime, hostOf, plural } from "../../lib/format";
 import { extractLinks } from "../../lib/text";
 import { useAuth } from "../../store/auth";
-import { conversationTitle, peerOf, sortConversations, useChat } from "../../store/chat";
+import { conversationTitle, isStarted, peerOf, sortConversations, useChat } from "../../store/chat";
 import { goToSource, isFileItem, itemAttachment, itemText, itemTitle, sortSaved, useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
 import { ConversationAvatar } from "../common/Avatar";
@@ -118,7 +118,7 @@ function DropOnChat() {
   const dragging = useDragging((s) => s.from === "saved");
   const me = useAuth((s) => s.user._id);
   const conversations = useChat((s) => s.conversations);
-  const recent = useMemo(() => (dragging ? sortConversations(conversations).slice(0, 5) : []), [dragging, conversations]);
+  const recent = useMemo(() => (dragging ? sortConversations(conversations).filter(isStarted).slice(0, 5) : []), [dragging, conversations]);
   if (!recent.length) return null;
   return (
     <div className="drop-chats">

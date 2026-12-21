@@ -100,8 +100,13 @@ export default function AuthPage({ mode }) {
         }[side];
         await register({ displayName: displayName.trim(), username: username.trim(), email: email.trim(), password, ...organization });
         if (side === "create") {
-          useUI.getState().setSection("profile"); // where the invite code is
-          toast.success(`${values.organizationName.trim()} is ready`, "Share the invite code in your profile with your people.");
+          // Chats open first; the invite code is a tap away.
+          toast.message({
+            title: `${values.organizationName.trim()} is ready`,
+            body: "Tap to see the invite code for your people.",
+            duration: 10_000,
+            onClick: () => useUI.getState().setSection("profile"),
+          });
         }
       }
     } catch (err) {

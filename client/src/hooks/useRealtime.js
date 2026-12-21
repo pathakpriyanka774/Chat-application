@@ -6,6 +6,7 @@ import { connectSocket } from "../lib/socket";
 import { playSound } from "../lib/sound";
 import { useAuth } from "../store/auth";
 import { conversationTitle, useChat } from "../store/chat";
+import { useNotifications } from "../store/notifications";
 import { padTitle, usePads } from "../store/pads";
 import { useSaved } from "../store/saved";
 import { toast } from "../store/toast";
@@ -77,11 +78,30 @@ export function useRealtime() {
       });
     }
 
+    /** A banner for what nothing else announces (requests, removals and the like already have one). */
+    function announce(n) {
+      if (!useUI.getState().notify.toasts || useUI.getState().section === "notifications") return;
+      const who = n.actor?.displayName || "Someone";
+      const title = {
+        "group.added": `${who} added you to ${n.conversation?.name}`,
+        "group.admin": `${who} made you an admin of ${n.conversation?.name}`,
+        "org.owner": `You now own ${n.organization?.name}`,
+      }[n.type];
+      if (!title) return;
+      const open = () => {
+        if (n.type === "org.owner") return useUI.getState().setSection("profile");
+        useUI.getState().setSection("chats");
+        navRef.current(`/c/${n.conversation._id}`);
+      };
+      toast.message({ title, body: n.type === "org.owner" ? "Join requests come to you now." : undefined, user: n.actor, onClick: open, duration: 8000 });
+    }
+
     const handlers = {
       connect: () => {
         if (connectedBefore) {
           chat().resync().catch(() => {});
           useSaved.getState().refresh();
+          useNotifications.getState().load().catch(() => {});
           if (chat().activeId) usePads.getState().load(chat().activeId).catch(() => {});
         }
         connectedBefore = true;
@@ -139,9 +159,7 @@ export function useRealtime() {
           duration: 15_000,
           onClick: async () => {
             try {
-              if (!usePads.getState().byId[padId]) await usePads.getState().load(conversationId);
-              const { editors } = usePads.getState().byId[padId];
-              await usePads.getState().share(padId, { editors: [...new Set([...editors, user._id])] });
+              await usePads.getState().allowEdit(padId, conversationId, user._id);
               toast.success(`${user.displayName} can edit now`);
             } catch (err) {
               toast.error("Couldn't change sharing", err.message);
@@ -150,6 +168,14 @@ export function useRealtime() {
         });
       },
       "saved:changed": (e) => useSaved.getState().applyRemote(e),
+      "notification:new": (n) => {
+        useNotifications.getState().receive(n);
+        announce(n);
+      },
+      "notification:updated": (n) => useNotifications.getState().update(n),
+      "notification:removed": ({ _id }) => useNotifications.getState().removed(_id),
+      "notifications:seen": () => useNotifications.getState().seenAll(),
+      "notifications:changed": () => useNotifications.getState().load().catch(() => {}),
       "user:updated": (u) => chat().userUpdated(u),
       "account:updated": ({ user, removedFrom, joined, declinedBy, request }) => {
         useAuth.getState().accountUpdated(user);
@@ -165,8 +191,8 @@ export function useRealtime() {
             body: "Open to let them in or decline.",
             user: request.user,
             onClick: () => {
-              useUI.getState().setSection("profile");
-              if (window.innerWidth < 768) navRef.current("/"); // on phones the profile is under an open chat
+              useUI.getState().setSection("notifications");
+              if (window.innerWidth < 768) navRef.current("/"); // on phones the list is under an open chat
             },
             duration: 8000,
           });

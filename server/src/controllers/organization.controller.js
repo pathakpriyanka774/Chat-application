@@ -3,6 +3,7 @@ import { Conversation } from "../models/Conversation.js";
 import { Organization } from "../models/Organization.js";
 import { User, toPublicUser } from "../models/User.js";
 import { createOrganization, findByCode, renewCode, replaceOwner, requestToJoin, selfDTO, tellOwner } from "../services/organizations.js";
+import { notify, requestKey, settle } from "../services/notifications.js";
 import { emitToConversations, emitToUser } from "../socket/index.js";
 import { assertObjectId, badRequest, conflict, forbidden, notFound } from "../utils/http.js";
 import { removeFromGroup } from "./conversation.controller.js";
@@ -23,6 +24,12 @@ async function announce(user, extra) {
   return self;
 }
 
+/** A request that's off: the owner's count changes and their notification says so. */
+async function withdrawn(organizationId, userId) {
+  await tellOwner(organizationId);
+  await settle({ key: requestKey(organizationId, userId) }, "withdrawn");
+}
+
 /** Only from "no organization", so two requests at once can't end up in two. */
 const enter = (userId, organization, filter = {}) =>
   User.findOneAndUpdate(
@@ -40,7 +47,7 @@ export async function create(req, res) {
     await Organization.deleteOne({ _id: org._id });
     throw conflict(ONE);
   }
-  if (before.pendingOrganization) await tellOwner(before.pendingOrganization); // that request is off
+  if (before.pendingOrganization) await withdrawn(before.pendingOrganization, req.userId); // that request is off
   res.status(201).json({ user: await announce(user) });
 }
 
@@ -50,7 +57,7 @@ export async function join(req, res) {
   const before = await User.findById(req.userId, { pendingOrganization: 1 }).lean();
   const user = await requestToJoin(req.userId, org);
   if (!user) throw conflict(ONE);
-  if (before?.pendingOrganization && String(before.pendingOrganization) !== String(org._id)) await tellOwner(before.pendingOrganization);
+  if (before?.pendingOrganization && String(before.pendingOrganization) !== String(org._id)) await withdrawn(before.pendingOrganization, req.userId);
   const self = await selfDTO(user);
   emitToUser(req.userId, "account:updated", { user: self });
   res.json({ user: self });
@@ -66,7 +73,7 @@ export async function cancelRequest(req, res) {
     { returnDocument: "after" }
   ).lean();
   if (!user) throw conflict("Your organization changed meanwhile. Try again.");
-  if (before.pendingOrganization) await tellOwner(before.pendingOrganization);
+  if (before.pendingOrganization) await withdrawn(before.pendingOrganization, req.userId);
   res.json({ user: await announce(user) });
 }
 
@@ -107,6 +114,7 @@ export async function removePerson(req, res) {
   const target = assertObjectId(req.params.userId, "user id");
   if (target === req.userId) throw badRequest("To leave your own organization, use Leave");
   await takeOut(target, org._id, { removedFrom: org.name });
+  await notify(target, { type: "org.removed", actor: req.userId, organization: org });
   res.status(204).end();
 }
 
@@ -124,6 +132,8 @@ export async function approve(req, res) {
   if (!user) throw notFound("They're no longer waiting to join");
   await announce(user, { joined: org.name });
   await tellOwner(org._id);
+  await settle({ key: requestKey(org._id, target) }, "approved");
+  await notify(target, { type: "org.joined", actor: req.userId, organization: org });
   res.json({ user: toPublicUser(user) });
 }
 
@@ -138,5 +148,7 @@ export async function decline(req, res) {
   if (!user) throw notFound("They're no longer waiting to join");
   emitToUser(target, "account:updated", { user: await selfDTO(user), declinedBy: org.name });
   await tellOwner(org._id);
+  await settle({ key: requestKey(org._id, target) }, "declined");
+  await notify(target, { type: "org.declined", actor: req.userId, organization: org });
   res.status(204).end();
 }

@@ -75,6 +75,8 @@ export function toSharedConversationDTO(c) {
     avatar: c.avatar || "",
     createdBy: id(c.createdBy),
     orgId: id(c.organization),
+    // A direct chat appears in the list once someone has written in it; a group right away.
+    started: c.type === "group" || Boolean(c.lastMessage),
     participants: (c.participants || []).map(toParticipantDTO),
     pinnedMessages: (c.pinnedMessages || []).map(id),
     lastMessageAt: c.lastMessageAt,

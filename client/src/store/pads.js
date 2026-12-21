@@ -110,6 +110,14 @@ export const usePads = create((set, get) => {
       return patch(id, { ...(shared !== undefined && { shared }), ...(editors && { editors }), ...(fresh.length && { keys: fresh }) });
     },
 
+    /** Let someone who asked write in my notepad, even if its chat isn't open. */
+    async allowEdit(id, convId, userId) {
+      if (!get().byId[id]) await get().load(convId);
+      const pad = get().byId[id];
+      if (!pad) throw new Error("That notepad was deleted");
+      return get().share(id, { editors: [...new Set([...pad.editors, userId])] });
+    },
+
     async remove(id) {
       await api(`/pads/${id}`, { method: "DELETE" });
       get().drop(id);

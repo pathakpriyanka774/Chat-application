@@ -3,7 +3,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { closedReason } from "../../lib/access";
 import { useAuth } from "../../store/auth";
-import { conversationTitle, peerOf, sortConversations, useChat } from "../../store/chat";
+import { conversationTitle, isStarted, peerOf, sortConversations, useChat } from "../../store/chat";
 import { useSaved } from "../../store/saved";
 import { ConversationAvatar } from "../common/Avatar";
 import { Modal } from "../common/Modal";
@@ -17,7 +17,7 @@ export function SendToChat({ items, onClose }) {
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query.trim().toLowerCase());
   const list = useMemo(
-    () => sortConversations(conversations).filter((c) => !closedReason(c, user) && (!q || conversationTitle(c, me).toLowerCase().includes(q))),
+    () => sortConversations(conversations).filter((c) => isStarted(c) && !closedReason(c, user) && (!q || conversationTitle(c, me).toLowerCase().includes(q))),
     [conversations, q, me, user]
   );
   return (

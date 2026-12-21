@@ -16,6 +16,7 @@ import {
 } from "../services/chat.service.js";
 import { MESSAGE_POPULATE, toMessageDTO } from "../services/serialize.js";
 import { removeUnusedFiles } from "../services/files.js";
+import { notify } from "../services/notifications.js";
 import { deletePads } from "../services/pads.js";
 import { emitToUser, joinConversation, leaveConversation, leavePads } from "../socket/index.js";
 import { badRequest, forbidden, isObjectId, notFound } from "../utils/http.js";
@@ -53,6 +54,10 @@ function requireGroupAdmin(conv, me) {
   if (conv.type !== "group") throw badRequest("Only group conversations have members to manage");
   if (me.role !== "admin") throw forbidden("Only group admins can do that");
 }
+
+/** People an admin put in a group hear about it, also when they're away. */
+const tellAdded = (conv, actorId, userIds) =>
+  Promise.all(userIds.map((u) => notify(u, { type: "group.added", actor: actorId, conversation: conv })));
 
 async function notifyNewConversation(conv, userIds) {
   joinConversation(userIds, String(conv._id));
@@ -119,6 +124,7 @@ export async function createGroup(req, res) {
   });
   await notifyNewConversation(conv, [req.userId, ...ids]);
   await createSystemMessage(conv, req.userId, `created the group "${name}"`);
+  await tellAdded(conv, req.userId, ids);
   res.status(201).json({ conversation: await getConversationDTO(conv._id, req.userId) });
 }
 
@@ -156,6 +162,7 @@ export async function addMembers(req, res) {
   await broadcastConversation(conv._id);
   const names = users.map((u) => u.displayName || u.username).join(", ");
   await createSystemMessage(conv, req.userId, `added ${names}`);
+  await tellAdded(conv, req.userId, ids);
   res.json({ conversation: await getConversationDTO(conv._id, req.userId) });
 }
 
@@ -190,6 +197,7 @@ export async function removeFromGroup(conv, targetId, actorId) {
   emitToUser(targetId, "conversation:removed", { conversationId: String(conv._id), reason: leaving ? "left" : "removed" });
   await createSystemMessage(conv, actorId, leaving ? "left the group" : `removed ${targetUser?.displayName || targetUser?.username || "a member"}`);
   await broadcastConversation(conv._id);
+  if (!leaving) await notify(targetId, { type: "group.removed", actor: actorId, conversation: conv });
 }
 
 /** Show or hide a chat in one member's list. */
@@ -230,10 +238,16 @@ export async function remove(req, res) {
   if (scope === "everyone") {
     if (conv.type === "group" && me.role !== "admin") throw forbidden("Only group admins can delete the group for everyone");
     const actor = await User.findById(req.userId, { displayName: 1, username: 1 }).lean();
-    await destroyConversation(conv, conv.participants.map(uidOf), {
+    const memberIds = conv.participants.map(uidOf);
+    await destroyConversation(conv, memberIds, {
       reason: "deleted",
       by: { _id: req.userId, displayName: actor?.displayName || actor?.username || "Someone" },
     });
+    // An empty direct chat wasn't in the other person's list: nothing to tell them.
+    if (conv.type === "group" || conv.lastMessage) {
+      const type = conv.type === "group" ? "group.deleted" : "chat.deleted";
+      await Promise.all(memberIds.map((u) => notify(u, { type, actor: req.userId, conversation: conv })));
+    }
   } else if (conv.type === "group") {
     await removeFromGroup(conv, req.userId, req.userId);
   } else {
@@ -251,9 +265,11 @@ export async function updateMemberRole(req, res) {
   if (req.body.role === "member" && conv.participants.filter((p) => p.role === "admin").length === 1 && target.role === "admin") {
     throw badRequest("A group needs at least one admin");
   }
+  const promoted = req.body.role === "admin" && target.role !== "admin";
   target.role = req.body.role;
   await conv.save();
   await broadcastConversation(conv._id);
+  if (promoted) await notify(req.params.userId, { type: "group.admin", actor: req.userId, conversation: conv });
   res.json({ conversation: await getConversationDTO(conv._id, req.userId) });
 }
 

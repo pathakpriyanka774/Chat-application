@@ -1103,6 +1103,143 @@ describe("organizations and private accounts", () => {
   });
 });
 
+describe("notifications", () => {
+  const [owner, asker, second, member] = [client(), client(), client(), client()];
+  const inbox = async (c) => (await c.get("/api/notifications")).body;
+  const mine = async (c, type) => (await inbox(c)).notifications.filter((n) => !type || n.type === type);
+  let code, ownerSocket;
+
+  before(async () => {
+    const r = await owner.register({ username: "bellowner", email: "bellowner@test.dev", organizationName: "Bell Works" });
+    code = r.body.user.organization.code;
+    await member.register({ username: "bellmember", email: "bellmember@test.dev" });
+    ownerSocket = owner.socket();
+    await connected(ownerSocket);
+  });
+
+  test("a join request waits in the owner's notifications until it's answered", async () => {
+    const live = once(ownerSocket, "notification:new", (n) => n.type === "org.request");
+    await asker.register({ username: "bellasker", email: "bellasker@test.dev", organizationCode: code });
+    const n = await live;
+    assert.deepEqual([n.actor.username, n.organization.name, n.state, n.seen], ["bellasker", "Bell Works", "pending", false]);
+    assert.equal((await inbox(owner)).unseen, 1);
+
+    // Looking clears the badge on every device, but the request still waits.
+    const other = owner.socket();
+    await connected(other);
+    const seenElsewhere = once(other, "notifications:seen");
+    assert.equal((await owner.post("/api/notifications/seen")).status, 204);
+    await seenElsewhere;
+    assert.deepEqual([(await inbox(owner)).unseen, (await mine(owner, "org.request"))[0].state], [0, "pending"]);
+
+    // Clearing keeps what still needs an answer.
+    assert.equal((await owner.del("/api/notifications")).status, 204);
+    assert.equal((await mine(owner, "org.request")).length, 1);
+
+    const settled = once(ownerSocket, "notification:updated", (x) => x._id === n._id);
+    assert.equal((await owner.post(`/api/organization/requests/${asker.id}`)).status, 200);
+    assert.equal((await settled).state, "approved");
+    const [joined] = await mine(asker, "org.joined");
+    assert.deepEqual([joined.organization.name, joined.actor.username], ["Bell Works", "bellowner"]);
+  });
+
+  test("asking again moves the same request back to the top; withdrawing and declining say so", async () => {
+    await second.register({ username: "bellsecond", email: "bellsecond@test.dev" });
+    await second.post("/api/organization/join", { code });
+    await second.post("/api/organization/request/cancel");
+    assert.deepEqual((await mine(owner, "org.request")).map((n) => [n.actor.username, n.state]), [["bellsecond", "withdrawn"], ["bellasker", "approved"]]);
+
+    await second.post("/api/organization/join", { code });
+    const requests = await mine(owner, "org.request");
+    assert.deepEqual(requests.map((n) => [n.actor.username, n.state, n.seen]), [["bellsecond", "pending", false], ["bellasker", "approved", true]]);
+    assert.equal((await owner.del(`/api/organization/requests/${second.id}`)).status, 204);
+    assert.equal((await mine(owner, "org.request"))[0].state, "declined");
+    assert.equal((await mine(second, "org.declined"))[0].organization.name, "Bell Works");
+    // Nobody hears about what they did themselves.
+    assert.equal((await mine(owner)).filter((n) => n.actor?.username === "bellowner").length, 0);
+  });
+
+  test("group changes reach the person they happened to", async () => {
+    const g = (await owner.post("/api/conversations/group", { name: "Bell team", memberIds: [asker.id], side: "org" })).body.conversation;
+    assert.ok(g, "group created");
+    assert.deepEqual((await mine(asker, "group.added")).map((n) => [n.conversation.name, n.actor.username]), [["Bell team", "bellowner"]]);
+    assert.equal((await mine(owner, "group.added")).length, 0);
+    await owner.patch(`/api/conversations/${g._id}/members/${asker.id}`, { role: "admin" });
+    await owner.patch(`/api/conversations/${g._id}/members/${asker.id}`, { role: "member" });
+    assert.equal((await mine(asker, "group.admin")).length, 1);
+    await owner.del(`/api/conversations/${g._id}/members/${asker.id}`);
+    assert.equal((await mine(asker, "group.removed"))[0].conversation.name, "Bell team");
+
+    const h = (await owner.post("/api/conversations/group", { name: "Short-lived", memberIds: [asker.id], side: "org" })).body.conversation;
+    await owner.del(`/api/conversations/${h._id}?scope=everyone`);
+    assert.equal((await mine(asker, "group.deleted"))[0].conversation.name, "Short-lived");
+
+    // Leaving yourself tells nobody anything.
+    const k = (await owner.post("/api/conversations/group", { name: "Leavers", memberIds: [asker.id], side: "org" })).body.conversation;
+    const before = (await mine(owner)).length;
+    await asker.del(`/api/conversations/${k._id}/members/${asker.id}`);
+    assert.equal((await mine(owner)).length, before);
+  });
+
+  test("a notification can be removed only by its owner", async () => {
+    const [n] = await mine(asker, "group.removed");
+    await owner.del(`/api/notifications/${n._id}`);
+    assert.equal((await mine(asker, "group.removed")).length, 1);
+    assert.equal((await asker.del(`/api/notifications/${n._id}`)).status, 204);
+    assert.equal((await mine(asker, "group.removed")).length, 0);
+    assert.equal((await asker.del("/api/notifications/nope")).status, 400);
+  });
+
+  test("when the owner leaves, the next one gets the waiting requests", async () => {
+    await second.post("/api/organization/join", { code });
+    assert.equal((await mine(owner, "org.request"))[0].state, "pending");
+    assert.equal((await owner.post("/api/organization/leave")).status, 200);
+    assert.equal((await mine(owner, "org.request")).filter((n) => n.state === "pending").length, 0);
+    const [handed] = await mine(asker, "org.owner");
+    assert.deepEqual([handed.organization.name, handed.actor.username], ["Bell Works", "bellowner"]);
+    assert.deepEqual((await mine(asker, "org.request")).map((n) => [n.actor.username, n.state]), [["bellsecond", "pending"]]);
+    assert.equal((await asker.post(`/api/organization/requests/${second.id}`)).status, 200);
+    assert.equal((await mine(asker, "org.request"))[0].state, "approved");
+  });
+
+  test("asking to edit a notepad waits until the owner allows it, and goes with the notepad", async () => {
+    const REF = "bell-pad-ref";
+    const space = `pad:${REF}`;
+    const raw = e2ee.newConversationKey();
+    const key = await e2ee.importConversationKey(raw);
+    const seal = (who, payload) => e2ee.encryptMessage({ key, convId: space, senderId: who.id, epoch: 1, payload, signKey: who.identity.keys.sign });
+    const wrap = (to) =>
+      e2ee.wrapConversationKey({ raw, convId: space, epoch: 1, recipientId: to.id, recipientDhPub: to.identity.publicKeys.dh, signKey: member.identity.keys.sign });
+    const g = (await member.post("/api/conversations/group", { name: "Pad room", memberIds: [owner.id], side: "public" })).body.conversation;
+    const pad = (await member.post(`/api/conversations/${g._id}/pads`, { ref: REF, head: await seal(member, { k: "head", title: "Plan" }), key: await wrap(member) })).body.pad;
+    await member.patch(`/api/pads/${pad._id}`, { shared: true, keys: [await wrap(owner)] });
+    assert.equal((await owner.post(`/api/pads/${pad._id}/ask`)).status, 204);
+    assert.equal((await owner.post(`/api/pads/${pad._id}/ask`)).status, 204); // asking twice: still one
+    const asks = await mine(member, "pad.ask");
+    assert.deepEqual(asks.map((n) => [n.actor.username, n.state, n.pad, n.conversation.name]), [["bellowner", "pending", pad._id, "Pad room"]]);
+    await member.patch(`/api/pads/${pad._id}`, { editors: [owner.id] });
+    assert.equal((await mine(member, "pad.ask"))[0].state, "approved");
+    assert.equal((await member.del(`/api/pads/${pad._id}`)).status, 204);
+    assert.equal((await mine(member, "pad.ask")).length, 0);
+  });
+});
+
+describe("chat list", () => {
+  test("a direct chat counts as started once someone writes in it; a group at once", async () => {
+    const [x, y] = [client(), client()];
+    await x.register({ username: "listx", email: "listx@test.dev" });
+    await y.register({ username: "listy", email: "listy@test.dev" });
+    const opened = (await x.post("/api/conversations/direct", { userId: y.id })).body.conversation;
+    assert.equal(opened.started, false);
+    const theirs = async () => (await y.get("/api/conversations")).body.conversations.find((c) => c._id === opened._id);
+    assert.equal((await theirs()).started, false);
+    assert.equal((await y.send(opened._id, "hi")).status, 201);
+    assert.equal((await theirs()).started, true);
+    const group = (await x.post("/api/conversations/group", { name: "Fresh", memberIds: [y.id] })).body.conversation;
+    assert.equal(group.started, true);
+  });
+});
+
 describe("shared crypto module", () => {
   test("client and server copies of e2ee-core.js are identical", () => {
     const client = new URL("../../client/src/lib/e2ee-core.js", import.meta.url);

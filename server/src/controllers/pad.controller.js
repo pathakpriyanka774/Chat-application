@@ -3,6 +3,7 @@ import { Pad, PadUpdate, updateId, updatesOf } from "../models/Pad.js";
 import { PUBLIC_USER_FIELDS, toPublicUser, User } from "../models/User.js";
 import { assertCanWrite } from "../services/access.js";
 import { loadConversationForMember } from "../services/chat.service.js";
+import { notify, padAskKey, settle } from "../services/notifications.js";
 import { canEditPad, deletePads, loadPad, ownsPad } from "../services/pads.js";
 import { emitToPad, emitToUser, evictFromPad } from "../socket/index.js";
 import { badRequest, forbidden, HttpError, isObjectId, notFound } from "../utils/http.js";
@@ -104,6 +105,11 @@ export async function update(req, res) {
 
   const { pad } = await loadPad(req.params.id, req.userId);
   if (before.shared && !pad.shared) await evictFromPad(String(pad._id), req.userId);
+  if (pad.shared) {
+    const had = new Set(before.editors.map(String));
+    const allowed = pad.editors.map(String).filter((u) => !had.has(u));
+    if (allowed.length) await settle({ key: { $in: allowed.map((u) => padAskKey(pad._id, u)) } }, "approved");
+  }
   for (const u of members) {
     if (pad.shared || u === req.userId) emitToUser(u, "pad:changed", { pad: toDTO(pad, u) });
     else if (before.shared) emitToUser(u, "pad:removed", { padId: String(pad._id), conversationId: String(pad.conversation), reason: "unshared" });
@@ -162,10 +168,18 @@ export async function merge(req, res) {
 
 /** POST /pads/:id/ask — a viewer would like to write too. */
 export async function ask(req, res) {
-  const { pad } = await loadPad(req.params.id, req.userId);
+  const { pad, conv } = await loadPad(req.params.id, req.userId);
   if (canEditPad(pad, req.userId)) throw badRequest("You can already edit this notepad");
   const user = await User.findById(req.userId, PUBLIC_USER_FIELDS).lean();
   if (!user) throw notFound("User not found");
   emitToUser(String(pad.owner._id), "pad:ask", { padId: String(pad._id), conversationId: String(pad.conversation), user: toPublicUser(user) });
+  await notify(pad.owner._id, {
+    type: "pad.ask",
+    key: padAskKey(pad._id, req.userId),
+    actor: req.userId,
+    conversation: { _id: pad.conversation, name: conv?.type === "group" ? conv.name : "" },
+    pad: pad._id,
+    state: "pending",
+  });
   res.status(204).end();
 }

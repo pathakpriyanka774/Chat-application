@@ -82,6 +82,9 @@ export function conversationTitle(conv, me = myId()) {
   return peerOf(conv, me)?.displayName || "Unknown user";
 }
 
+/** In the chat list: groups, and direct chats someone has written in (opening one isn't enough). */
+export const isStarted = (c) => c.type === "group" || Boolean(c.started || c.lastMessage);
+
 export function sortConversations(map) {
   return Object.values(map).sort(
     (a, b) => Number(b.pinned) - Number(a.pinned) || ts(b.lastMessage?.createdAt ?? b.lastMessageAt) - ts(a.lastMessage?.createdAt ?? a.lastMessageAt)
@@ -290,7 +293,7 @@ export const useChat = create((set, get) => {
     /** Have the chats someone is likely to open next ready, so they open without a wait. */
     async preloadRecent() {
       const me = myId();
-      for (const { _id, pinnedMessages } of sortConversations(get().conversations).slice(0, 6)) {
+      for (const { _id, pinnedMessages } of sortConversations(get().conversations).filter(isStarted).slice(0, 6)) {
         if (myId() !== me) return; // signed out meanwhile
         if (!get().conversations[_id]) continue;
         if (!get().messages[_id]) await get().loadMessages(_id);
@@ -351,7 +354,7 @@ export const useChat = create((set, get) => {
       if (threadRoot) patchThread(threadRoot, (t) => ({ ...t, items: upsertSorted(t.items, optimistic) }));
       else {
         patchBucket(convId, (b) => ({ ...b, items: upsertSorted(b.items, optimistic) }));
-        patchConv(convId, (c) => ({ ...c, lastMessage: optimistic, lastMessageAt: optimistic.createdAt }));
+        patchConv(convId, (c) => ({ ...c, started: true, lastMessage: optimistic, lastMessageAt: optimistic.createdAt }));
       }
       try {
         const { message } = await withKeyRetry(convId, get, async (conv) => {
@@ -413,6 +416,7 @@ export const useChat = create((set, get) => {
         const newer = !c.lastMessage || c.lastMessage.clientId === dto.clientId || ts(dto.createdAt) >= ts(c.lastMessage.createdAt);
         return {
           ...c,
+          started: true,
           lastMessage: newer ? dto : c.lastMessage,
           lastMessageAt: later(c.lastMessageAt, dto.createdAt),
           unreadCount: fromOther && !already && !viewing && dto.kind === "user" ? Math.min(99, (c.unreadCount || 0) + 1) : c.unreadCount,

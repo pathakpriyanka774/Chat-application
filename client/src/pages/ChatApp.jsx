@@ -11,6 +11,7 @@ import { ThreadPanel } from "../components/panel/ThreadPanel";
 import { CallsPanel } from "../components/sidebar/CallsPanel";
 import { ChatList } from "../components/sidebar/ChatList";
 import { ContactsPanel } from "../components/sidebar/ContactsPanel";
+import { NotificationsPanel } from "../components/sidebar/NotificationsPanel";
 import { ProfilePanel } from "../components/sidebar/ProfilePanel";
 import { SavedPanel } from "../components/saved/SavedPanel";
 import { SettingsPanel } from "../components/sidebar/SettingsPanel";
@@ -19,6 +20,7 @@ import { useRealtime } from "../hooks/useRealtime";
 import { hasBothSides, isWaiting, sideOfConv } from "../lib/access";
 import { useAuth } from "../store/auth";
 import { useChat, wasRemoved } from "../store/chat";
+import { useNotifications } from "../store/notifications";
 import { usePads } from "../store/pads";
 import { toast } from "../store/toast";
 import { useUI } from "../store/ui";
@@ -35,6 +37,7 @@ const PadPanel = lazy(() => import("../components/pad/PadPanel"));
 
 const SECTIONS = {
   chats: () => <ChatList />,
+  notifications: () => <NotificationsPanel />,
   groups: () => <ChatList groupsOnly />,
   contacts: () => <ContactsPanel />,
   calls: () => <CallsPanel />,
@@ -68,6 +71,7 @@ export default function ChatApp() {
       .loadConversations()
       .then(() => useChat.getState().preloadRecent())
       .catch((err) => toast.error("Couldn't load your chats", err.message));
+    useNotifications.getState().load().catch(() => {});
   }, [waiting, orgId]);
 
   // A chat opened from the other side (a notification, a link) brings its side along.

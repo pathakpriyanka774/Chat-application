@@ -25,7 +25,8 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | Saved | A private, encrypted place for files, photos, videos, audio, links and notes. Choose Save on any message, use the bookmark in shared media, or drag things in from a chat or your computer. Drag them back onto a chat, or choose Send to chat. Items can have your own note, a collection and a pin, and link back to the original message |
 | Notepad | A page beside any chat where you type, draw or dictate. Private until you turn on **Show to…**; then it appears in the other person's chat window and follows you live. Let people edit, and you write on it together. Send it to the chat as a picture or text, or save a copy to Saved |
 | Info panel | Profile or group info, shared Media / Files / Links / Voice with counts, members, mute, pin, clear history |
-| Notifications | Minimal in-app toasts, optional sound and desktop notifications, per-chat mute |
+| Chat list | Shows a chat once someone has written in it, from either side; opening a contact and leaving without writing adds nothing. Groups appear as soon as they're made. The app opens on Chats after every sign-in |
+| Notifications | A bell at the top of Chats collects what happens outside your chats: join requests (let people in or decline right there), being let in, declined or removed, becoming an organization's owner, being added to or removed from a group, made its admin, a group or chat deleted, and requests to edit your notepad (allow right there). The server keeps them for three months, so nothing is missed while you're away; the badge clears on every device once you've looked. New messages stay in the chat list, with in-app toasts, optional sound and desktop notifications, and per-chat mute |
 | Appearance | Light, dark or system theme; responsive from phone to ultrawide |
 
 Voice and video **calls are not implemented yet**. The buttons are in place and say so.
@@ -218,6 +219,7 @@ End-to-end encryption hides what you say, not that you said something. The serve
 - profiles: names, usernames, avatars and status (these aren't encrypted)
 - saved items: their type, file size, dates and whether they're pinned (titles, notes, collections and sources are encrypted)
 - notepads: which chat they belong to, who owns, sees and edits them, when, and roughly how much changed (titles, text and drawings are encrypted)
+- notifications: who did what to whom (asked to join, added to a group…) with organization and group names, which are already visible to it
 
 ### Trade-offs to know about
 
@@ -270,6 +272,8 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | POST | `/organization`, `/organization/join`, `/organization/leave`, `/organization/request/cancel` | Create, ask to join with an invite code, leave, withdraw the request |
 | GET / POST / DELETE | `/organization/requests`, `/organization/requests/:userId` | Requests to join; let someone in or decline (owner) |
 | POST / DELETE | `/organization/code`, `/organization/people/:userId` | New invite code, remove someone (owner) |
+| GET / DELETE | `/notifications`, `/notifications/:id` | My notifications with the unseen count; remove one, or all that don't wait for an answer |
+| POST | `/notifications/seen` | Mark everything seen (the badge clears on all my devices) |
 | POST | `/uploads` | Upload one file (`file` field), returns an attachment descriptor |
 | GET | `/conversations` | My conversations with unread counts |
 | POST | `/conversations/direct`, `/conversations/group` | Open a direct chat, create a group |

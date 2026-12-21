@@ -816,3 +816,166 @@
 .waiting-logout {
   margin-top: 4px;
 }
+
+/* ================= Notifications ================= */
+.bell-btn {
+  position: relative;
+}
+.bell-badge {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--r-pill);
+  display: grid;
+  place-items: center;
+  background: var(--iris);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--paper);
+  pointer-events: none;
+}
+.bell-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--iris);
+  box-shadow: 0 0 0 2px var(--paper);
+  pointer-events: none;
+}
+
+.notices-head {
+  justify-content: flex-start;
+  padding-left: 10px;
+}
+.notices-head h1 {
+  flex: 1;
+}
+.notices-clear {
+  color: var(--text-2);
+}
+.notice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.notice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  border-radius: 16px;
+  transition: background var(--med) var(--ease);
+}
+/* New since you last looked: stays tinted while you're here. */
+.notice.is-new {
+  background: var(--iris-wash);
+}
+.notice-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 16px;
+  text-align: left;
+  color: inherit;
+}
+/* The whole row lights up, the remove button included. */
+@media (hover: hover) {
+  .notice:has(> button.notice-main:hover) {
+    background: var(--paper-2);
+  }
+}
+.notice:has(> button.notice-main:active) {
+  background: var(--paper-2);
+}
+.notice-pic {
+  position: relative;
+  flex: none;
+}
+.notice-mark {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: var(--iris);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+.notice-mark.is-pad {
+  background: var(--amber);
+  color: #3d2800;
+}
+.notice-mark.is-quiet {
+  background: var(--text-3);
+}
+.notice-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding-top: 2px;
+}
+.notice-line {
+  font-size: var(--fs-14);
+  line-height: 1.42;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.notice-line b {
+  color: var(--ink);
+  font-weight: 650;
+}
+.notice-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+.notice-outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.notice-outcome.is-approved {
+  color: var(--iris-text);
+}
+.notice-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  padding: 0 10px 12px 66px; /* under the text, past the picture */
+}
+.notice-x {
+  margin: 8px 6px 0 0;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--fast) var(--ease);
+}
+.notice:hover .notice-x,
+.notice-x:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .notice-x {
+    opacity: 1;
+  }
+}
