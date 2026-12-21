@@ -164,6 +164,8 @@
 .side-head h1 {
   font-size: var(--fs-22);
   font-weight: 700;
+  /* As tall as the header's icon buttons (38px), so every screen's title sits at the same height, buttons or not. */
+  line-height: 38px;
 }
 .head-count {
   color: var(--iris-text);
