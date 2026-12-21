@@ -41,7 +41,10 @@ export function NavRail({ inert }) {
   const setTheme = useUI((s) => s.setTheme);
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
-  const phone = useMediaQuery(MOBILE); // no profile button there: it opens from Settings
+  const phone = useMediaQuery(MOBILE); // no Settings or profile in the bottom bar: they open from the ⋮ menu in Chats
+  // Settings, profile and notifications open from the top of Chats: Chats stays lit.
+  const fromChats = section === "notifications" || (phone && (section === "settings" || section === "profile"));
+  const items = phone ? ITEMS.filter((it) => it.id !== "settings") : ITEMS;
   const unread = { chats: useUnread(false), groups: useUnread(true) };
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
 
@@ -58,11 +61,11 @@ export function NavRail({ inert }) {
     <nav className="rail" aria-label="Main" inert={inert}>
       <img className="rail-logo" src="/logo.svg" alt="ChitChat" width="40" height="40" />
       <ul className="rail-items">
-        {ITEMS.map(({ id, label, icon: Icon }) => (
+        {items.map(({ id, label, icon: Icon }) => (
           <li key={id}>
             <button
               className={`rail-item ${id === "saved" && fromChat ? (over ? "drop-hint over" : "drop-hint") : ""}`}
-              aria-current={section === id || (id === "chats" && section === "notifications") || (phone && id === "settings" && section === "profile") ? "page" : undefined}
+              aria-current={section === id || (id === "chats" && fromChats) ? "page" : undefined}
               onClick={() => go(id)}
               {...(id === "saved" && dropProps)}
             >

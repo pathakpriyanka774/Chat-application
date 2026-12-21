@@ -47,8 +47,8 @@ export function ProfilePanel() {
   return (
     <div className="side">
       <header className="side-head profile-head">
-        {/* On phones the profile is opened from Settings */}
-        <button className="icon-btn profile-back" onClick={() => useUI.getState().setSection("settings")} aria-label="Back to settings">
+        {/* On phones the profile opens from Settings, the ⋮ menu in Chats or a notification */}
+        <button className="icon-btn profile-back" onClick={() => useUI.getState().leaveProfile()} aria-label="Back">
           <ArrowLeft size={20} />
         </button>
         <h1>Profile</h1>

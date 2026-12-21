@@ -1,4 +1,4 @@
-import { Bell, BellOff, EllipsisVertical, Pin, PinOff, Search, SquarePen, Trash2, UserPlus, Users } from "lucide-react";
+import { Bell, BellOff, Building2, CheckCheck, EllipsisVertical, Moon, Pin, PinOff, Search, Settings, SquarePen, Sun, Trash2, UserPlus, Users } from "lucide-react";
 import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api } from "../../lib/api";
@@ -123,6 +123,7 @@ export function ChatList({ groupsOnly = false }) {
   const setFilter = useUI((s) => s.setFilter);
   const [query, setQuery] = useState("");
   const [picker, setPicker] = useState(null);
+  const [more, setMore] = useState(null); // the ⋮ menu's button while it's open
   const q = useDeferredValue(query.trim().toLowerCase());
   const activeFilter = groupsOnly ? "groups" : filter;
 
@@ -169,6 +170,34 @@ export function ChatList({ groupsOnly = false }) {
     );
   };
 
+  /** The ⋮ menu at the top of Chats. */
+  function moreItems() {
+    const ui = useUI.getState();
+    const dark = ui.theme === "dark" || (ui.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    const org = user?.organization;
+    return [
+      { icon: Users, label: "New group", onClick: () => setPicker("group") },
+      unreadChats > 0 && {
+        icon: CheckCheck,
+        label: "Mark all as read",
+        onClick: () => all.forEach((c) => c.unreadCount > 0 && useChat.getState().markRead(c._id)),
+      },
+      // Where the invite code, requests and leaving are.
+      {
+        icon: Building2,
+        label: org ? org.name : user?.pending ? "Request to join" : "Join an organization",
+        onClick: () => {
+          ui.setSection("profile");
+          // Straight to the organization part, below the profile form.
+          requestAnimationFrame(() => document.querySelector(".org-section")?.scrollIntoView({ block: "start" }));
+        },
+      },
+      { icon: dark ? Sun : Moon, label: dark ? "Light theme" : "Dark theme", onClick: () => ui.setTheme(dark ? "light" : "dark") },
+      { divider: true },
+      { icon: Settings, label: "Settings", onClick: () => ui.setSection("settings") },
+    ];
+  }
+
   async function startChat(userId) {
     try {
       const id = await useChat.getState().openDirect(userId, side);
@@ -192,11 +221,18 @@ export function ChatList({ groupsOnly = false }) {
               <SquarePen size={19} />
             </button>
           )}
-          <button className="icon-btn" onClick={() => setPicker("group")} aria-label="New group" title="New group">
-            <Users size={19} />
-          </button>
+          {groupsOnly ? (
+            <button className="icon-btn" onClick={() => setPicker("group")} aria-label="New group" title="New group">
+              <Users size={19} />
+            </button>
+          ) : (
+            <button className="icon-btn" onClick={(e) => setMore(more ? null : e.currentTarget)} aria-label="More options" aria-haspopup="menu" aria-expanded={Boolean(more)} title="More options">
+              <EllipsisVertical size={19} />
+            </button>
+          )}
         </div>
       </header>
+      {more && <Menu anchor={more} onClose={() => setMore(null)} placement="bottom-end" items={moreItems()} />}
 
       <div className="side-tools">
         <label className="search">

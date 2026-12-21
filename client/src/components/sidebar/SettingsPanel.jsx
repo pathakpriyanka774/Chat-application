@@ -1,4 +1,4 @@
-import { Bell, ChevronRight, KeyRound, LoaderCircle, LogOut, Monitor, Moon, Palette, Sun, Keyboard } from "lucide-react";
+import { ArrowLeft, Bell, ChevronRight, KeyRound, LoaderCircle, LogOut, Monitor, Moon, Palette, Sun, Keyboard } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "../../store/auth";
 import { playSound } from "../../lib/sound";
@@ -81,7 +81,11 @@ export function SettingsPanel() {
 
   return (
     <div className="side">
-      <header className="side-head">
+      <header className="side-head profile-head">
+        {/* On phones Settings opens from the ⋮ menu in Chats */}
+        <button className="icon-btn profile-back" onClick={() => useUI.getState().setSection("chats")} aria-label="Back to chats">
+          <ArrowLeft size={20} />
+        </button>
         <h1>Settings</h1>
       </header>
       <div className="side-scroll scroll settings">

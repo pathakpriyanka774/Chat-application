@@ -24,11 +24,19 @@ export const useUI = create(
       setNotify: (patch) => set((s) => ({ notify: { ...s.notify, ...patch } })),
       setEnterToSend: (enterToSend) => set({ enterToSend }),
       /** On medium screens a notepad takes the sidebar's place, so picking a section closes it. */
-      setSection: (section) => set((s) => (s.panel === "pad" && window.innerWidth < 1360 ? { section, panel: null, padFull: false } : { section })),
+      prevSection: "chats", // where Back leads from the profile: Settings, Chats (its ⋮ menu) or Notifications
+      setSection: (section) =>
+        set((s) => ({
+          section,
+          prevSection: s.section === section ? s.prevSection : s.section,
+          ...(s.panel === "pad" && window.innerWidth < 1360 && { panel: null, padFull: false }),
+        })),
+      /** Back from the profile: to wherever it was opened from. */
+      leaveProfile: () => set((s) => ({ section: s.prevSection && s.prevSection !== "profile" ? s.prevSection : "settings", prevSection: "chats" })),
       setFilter: (filter) => set({ filter }),
       /** Signing in or out: the next person starts on their chats, with nothing open. */
       resetView: () =>
-        set({ section: "chats", filter: "all", panel: null, padId: null, padFull: false, threadRootId: null, lightbox: null }),
+        set({ section: "chats", prevSection: "chats", filter: "all", panel: null, padId: null, padFull: false, threadRootId: null, lightbox: null }),
       setSide: (side) => set({ side }),
       /** "info" or "search" — also remembers that the user likes the panel open. */
       openPanel: (panel) => set({ panel, infoOpen: true }),
