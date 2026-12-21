@@ -219,8 +219,9 @@ export const useChat = create((set, get) => {
       }));
     },
 
-    async openDirect(userId) {
-      const conversation = await openConv((await api("/conversations/direct", { method: "POST", body: { userId } })).conversation);
+    /** side: "public" or "org" (see lib/access.js). */
+    async openDirect(userId, side) {
+      const conversation = await openConv((await api("/conversations/direct", { method: "POST", body: { userId, side } })).conversation);
       get().upsertConversation(conversation);
       return conversation._id;
     },

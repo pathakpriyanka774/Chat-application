@@ -1,9 +1,10 @@
-import { Bell, KeyRound, LoaderCircle, LogOut, Monitor, Moon, Palette, Sun, Keyboard } from "lucide-react";
+import { Bell, ChevronRight, KeyRound, LoaderCircle, LogOut, Monitor, Moon, Palette, Sun, Keyboard } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "../../store/auth";
 import { playSound } from "../../lib/sound";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
+import { UserAvatar } from "../common/Avatar";
 
 function Toggle({ label, hint, checked, onChange }) {
   return (
@@ -68,6 +69,7 @@ function PasswordForm() {
 export function SettingsPanel() {
   const { theme, setTheme, notify, setNotify, enterToSend, setEnterToSend } = useUI();
   const logout = useAuth((s) => s.logout);
+  const user = useAuth((s) => s.user);
 
   async function toggleDesktop(on) {
     if (!on) return setNotify({ desktop: false });
@@ -83,6 +85,20 @@ export function SettingsPanel() {
         <h1>Settings</h1>
       </header>
       <div className="side-scroll scroll settings">
+        <button className="settings-me" onClick={() => useUI.getState().setSection("profile")}>
+          <UserAvatar user={user} size={52} />
+          <span className="settings-me-text">
+            <strong>{user.displayName}</strong>
+            <small>
+              {user.organization?.requests
+                ? `${user.organization.requests === 1 ? "1 person wants" : `${user.organization.requests} people want`} to join ${user.organization.name}`
+                : user.pending
+                  ? `Waiting for ${user.pending.name} to let you in`
+                  : "Edit your name, photo, about and privacy"}
+            </small>
+          </span>
+          <ChevronRight size={19} aria-hidden="true" />
+        </button>
         <section>
           <h2 className="side-label">
             <Palette size={13} /> Appearance

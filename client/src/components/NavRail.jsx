@@ -1,5 +1,7 @@
 import { Bookmark, BookUser, LogOut, MessagesSquare, Moon, Phone, Settings, Sun, Users } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
+import { MOBILE, useMediaQuery } from "../hooks/useMediaQuery";
+import { onSide, useSide } from "../lib/access";
 import { useDragging, useDropTarget } from "../lib/drag";
 import { useAuth } from "../store/auth";
 import { useChat } from "../store/chat";
@@ -16,11 +18,14 @@ const ITEMS = [
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
+/** Unread on the side shown (see SideSwitch for the other one). */
 function useUnread(groupsOnly) {
+  const user = useAuth((s) => s.user);
+  const side = useSide();
   return useChat((s) => {
     let n = 0;
     for (const c of Object.values(s.conversations)) {
-      if (c.muted || (groupsOnly && c.type !== "group")) continue;
+      if (c.muted || (groupsOnly && c.type !== "group") || !onSide(c, user, side)) continue;
       n += c.unreadCount || 0;
     }
     return n;
@@ -36,6 +41,7 @@ export function NavRail({ inert }) {
   const setTheme = useUI((s) => s.setTheme);
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
+  const phone = useMediaQuery(MOBILE); // no profile button there: it opens from Settings
   const unread = { chats: useUnread(false), groups: useUnread(true) };
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
 
@@ -56,7 +62,7 @@ export function NavRail({ inert }) {
           <li key={id}>
             <button
               className={`rail-item ${id === "saved" && fromChat ? (over ? "drop-hint over" : "drop-hint") : ""}`}
-              aria-current={section === id ? "page" : undefined}
+              aria-current={section === id || (phone && id === "settings" && section === "profile") ? "page" : undefined}
               onClick={() => go(id)}
               {...(id === "saved" && dropProps)}
             >

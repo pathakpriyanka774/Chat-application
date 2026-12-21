@@ -61,8 +61,8 @@ function Story() {
 /** Sign-up: which people this account is for. */
 const SIDES = [
   ["none", "None", "Anyone on ChitChat can find and message you. You can make your account private in your profile."],
-  ["join", "Join", "Only people in the organization can find and message you."],
-  ["create", "Create", "You'll get an invite code for your people. Only they can find and message you."],
+  ["join", "Join", "This account will be for the organization only. Its admin approves you first; until then you can't see or message anyone."],
+  ["create", "Create", "This account will be for the organization only. You get an invite code, and you approve everyone who asks to join."],
 ];
 
 export default function AuthPage({ mode }) {

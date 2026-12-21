@@ -6,7 +6,7 @@ import { ConversationKey } from "../models/ConversationKey.js";
 import { Message } from "../models/Message.js";
 import { Pad } from "../models/Pad.js";
 import { PUBLIC_USER_FIELDS, User } from "../models/User.js";
-import { assertCanWrite, organizationOf, reachableBy } from "../services/access.js";
+import { SIDES, assertCanWrite, reachableIn, sideOf } from "../services/access.js";
 import {
   broadcastConversation,
   createSystemMessage,
@@ -24,12 +24,15 @@ const oid = (v) => new mongoose.Types.ObjectId(String(v));
 const objectId = z.string().refine(isObjectId, "Invalid id");
 const uidOf = (p) => String(p.user?._id ?? p.user);
 
-export const directSchema = z.object({ userId: objectId });
+// The side to use: "public", or "org" for the user's organization. Default: the only one they have.
+const side = z.enum(SIDES).optional();
+export const directSchema = z.object({ userId: objectId, side });
 export const groupSchema = z.object({
   name: z.string().trim().min(1, "Group name is required").max(60),
   description: z.string().trim().max(300).optional().default(""),
   memberIds: z.array(objectId).min(1, "Add at least one member").max(256),
   avatar: z.string().refine((v) => v === "" || UPLOAD_URL_RE.test(v)).optional().default(""),
+  side,
 });
 export const updateGroupSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
@@ -72,16 +75,18 @@ export async function openDirect(req, res) {
   const { userId } = req.body;
   if (userId === req.userId) throw badRequest("You can't start a chat with yourself");
 
-  const directKey = directKeyFor(req.userId, userId);
+  const organization = await sideOf(req.userId, req.body.side);
+  const directKey = directKeyFor(req.userId, userId, organization);
   let conv = await Conversation.findOne({ directKey });
   let created = false;
-  // A private account, or one on the other side of an organization, looks like no account.
-  if (!conv && !(await User.exists({ $and: [{ _id: userId }, await reachableBy(req.userId)] }))) throw notFound("You can't message this person");
+  // A private account, or one that isn't on this side, looks like no account.
+  if (!conv && !(await User.exists({ $and: [{ _id: userId }, await reachableIn(req.userId, organization)] }))) throw notFound("You can't message this person");
   if (!conv) {
     try {
       conv = await Conversation.create({
         type: "direct",
         directKey,
+        organization,
         createdBy: req.userId,
         participants: [{ user: req.userId }, { user: userId }],
       });
@@ -98,8 +103,9 @@ export async function openDirect(req, res) {
 
 export async function createGroup(req, res) {
   const { name, description, memberIds, avatar } = req.body;
+  const organization = await sideOf(req.userId, req.body.side);
   const ids = [...new Set(memberIds.filter((id) => id !== req.userId))];
-  const found = await User.countDocuments({ $and: [{ _id: { $in: ids } }, await reachableBy(req.userId)] });
+  const found = await User.countDocuments({ $and: [{ _id: { $in: ids } }, await reachableIn(req.userId, organization)] });
   if (found !== ids.length) throw badRequest("Some members could not be found");
 
   const conv = await Conversation.create({
@@ -108,7 +114,7 @@ export async function createGroup(req, res) {
     description,
     avatar,
     createdBy: req.userId,
-    organization: await organizationOf(req.userId),
+    organization,
     participants: [{ user: req.userId, role: "admin" }, ...ids.map((user) => ({ user }))],
   });
   await notifyNewConversation(conv, [req.userId, ...ids]);
@@ -139,7 +145,7 @@ export async function addMembers(req, res) {
   const existing = new Set(conv.participants.map(uidOf));
   const ids = [...new Set(req.body.userIds)].filter((id) => !existing.has(id));
   if (!ids.length) throw badRequest("Those users are already members");
-  const users = await User.find({ $and: [{ _id: { $in: ids } }, await reachableBy(req.userId)] }, { displayName: 1, username: 1 }).lean();
+  const users = await User.find({ $and: [{ _id: { $in: ids } }, await reachableIn(req.userId, conv.organization)] }, { displayName: 1, username: 1 }).lean();
   if (users.length !== ids.length) throw badRequest("Some users could not be found");
 
   // New members start from now: earlier messages were encrypted before they joined.

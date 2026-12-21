@@ -899,21 +899,24 @@ describe("socket tickets", () => {
 });
 
 describe("organizations and private accounts", () => {
-  const [boss, staff, temp, outsider, hidden] = [client(), client(), client(), client(), client()];
-  const names = async (c, search = "") => (await c.get(`/api/users?limit=100&search=${search}`)).body.users.map((u) => u.username);
-  const openWith = (c, other) => c.post("/api/conversations/direct", { userId: other.id });
-  let code;
+  const [boss, staff, temp, outsider, hidden, newbie] = [client(), client(), client(), client(), client(), client()];
+  const names = async (c, search = "", side) => (await c.get(`/api/users?limit=100&search=${search}${side ? `&side=${side}` : ""}`)).body.users?.map((u) => u.username).sort();
+  const openWith = (c, other, side) => c.post("/api/conversations/direct", { userId: other.id, ...(side && { side }) });
+  const me = async (c) => (await c.get("/api/auth/me")).body.user;
+  let code, bossSocket;
 
   before(async () => {
     const r = await boss.register({ username: "acmeboss", email: "boss@acme.dev", organizationName: "Acme Labs" });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.deepEqual([r.body.user.organization.name, r.body.user.organization.isOwner], ["Acme Labs", true]);
+    assert.deepEqual([r.body.user.organization.name, r.body.user.organization.isOwner, r.body.user.orgOnly], ["Acme Labs", true, true]);
     code = r.body.user.organization.code;
     await outsider.register({ username: "outsider", email: "out@test.dev" });
     await hidden.register({ username: "hiddenone", email: "hidden@test.dev" });
+    bossSocket = boss.socket();
+    await connected(bossSocket);
   });
 
-  test("joining needs the invite code, and only the owner sees it", async () => {
+  test("signing up with a code waits for the owner, and sees no one until then", async () => {
     const wrong = await staff.register({ username: "acmestaff", email: "staff@acme.dev", organizationCode: "AAAAA-AAAAA" });
     assert.equal(wrong.status, 400);
     assert.equal(wrong.body.details[0].path, "organizationCode");
@@ -922,30 +925,65 @@ describe("organizations and private accounts", () => {
     const taken = await staff.register({ username: "acmestaff", email: "staff@acme.dev", organizationName: "acme labs" });
     assert.deepEqual([taken.status, taken.body.details[0].path], [409, "organizationName"]);
 
+    const asked = once(bossSocket, "account:updated", (e) => e.request);
     const r = await staff.register({ username: "acmestaff", email: "staff@acme.dev", organizationCode: ` ${code.toLowerCase().replace("-", " ")} ` });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.deepEqual(Object.keys(r.body.user.organization).sort(), ["_id", "isOwner", "name"]);
+    assert.deepEqual([r.body.user.organization, r.body.user.pending.name, r.body.user.orgOnly], [null, "Acme Labs", true]);
+    const event = await asked;
+    assert.deepEqual([event.request.user.username, event.request.organization, event.user.organization.requests], ["acmestaff", "Acme Labs", 1]);
+
+    // Waiting: no one, and no one finds them.
+    assert.equal((await staff.get("/api/users")).status, 403);
+    assert.equal((await openWith(staff, outsider)).status, 403);
+    assert.equal((await openWith(staff, outsider, "public")).status, 403);
+    assert.equal((await staff.get(`/api/users/${outsider.id}`)).status, 404);
+    assert.deepEqual(await names(outsider, "acme"), []);
+    assert.deepEqual(await names(boss), []);
+    assert.equal((await openWith(boss, staff)).status, 404);
+  });
+
+  test("only the owner sees and answers requests", async () => {
+    assert.equal((await staff.get("/api/organization/requests")).status, 403);
+    assert.equal((await outsider.post(`/api/organization/requests/${staff.id}`)).status, 403);
+    const list = (await boss.get("/api/organization/requests")).body.requests;
+    assert.deepEqual(list.map((x) => [x.user.username, x.orgOnly]), [["acmestaff", true]]);
+
+    const s = staff.socket();
+    await connected(s);
+    const told = once(s, "account:updated", (e) => e.joined);
+    const r = await boss.post(`/api/organization/requests/${staff.id}`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((await told).joined, "Acme Labs");
+    const now = await me(staff);
+    assert.deepEqual([now.organization.name, now.pending], ["Acme Labs", null]);
+    assert.deepEqual(Object.keys(now.organization).sort(), ["_id", "isOwner", "name"]);
+    assert.equal((await me(boss)).organization.requests, 0);
+    assert.equal((await boss.post(`/api/organization/requests/${staff.id}`)).status, 404);
+    assert.deepEqual(await names(boss), ["acmestaff"]);
     assert.equal((await staff.post("/api/organization/code")).status, 403);
     assert.equal((await staff.del(`/api/organization/people/${boss.id}`)).status, 403);
   });
 
-  test("no organization is the default, and the sides don't see each other", async () => {
-    assert.equal((await outsider.get("/api/auth/me")).body.user.organization, null);
-    assert.deepEqual(await names(boss), ["acmestaff"]);
+  test("no organization is the default, and an organization's own accounts aren't public", async () => {
+    assert.equal((await me(outsider)).organization, null);
     assert.deepEqual(await names(outsider, "acme"), []);
     assert.ok((await names(outsider)).includes("hiddenone"));
     assert.equal((await outsider.get(`/api/users/${boss.id}`)).status, 404);
     assert.equal((await boss.get(`/api/users/${outsider.id}`)).status, 404);
+    assert.equal((await boss.get("/api/users?side=public")).status, 403);
   });
 
   test("the sides can't start chats or groups with each other", async () => {
     assert.equal((await openWith(outsider, boss)).status, 404);
     assert.equal((await openWith(boss, outsider)).status, 404);
     assert.equal((await outsider.post("/api/conversations/group", { name: "Mix", memberIds: [hidden.id, boss.id] })).status, 400);
+    assert.equal((await outsider.post("/api/conversations/group", { name: "Mix", memberIds: [hidden.id], side: "org" })).status, 403);
     const group = (await boss.post("/api/conversations/group", { name: "Acme", memberIds: [staff.id] })).body.conversation;
-    assert.equal(group.orgId, (await boss.get("/api/auth/me")).body.user.organization._id);
+    assert.equal(group.orgId, (await me(boss)).organization._id);
     assert.equal((await boss.post(`/api/conversations/${group._id}/members`, { userIds: [outsider.id] })).status, 400);
     assert.equal((await staff.send(group._id, "inside")).status, 201);
+    const chat = (await openWith(boss, staff)).body.conversation;
+    assert.equal(chat.orgId, group.orgId);
   });
 
   test("a private account is found only by people it already chats with", async () => {
@@ -960,41 +998,74 @@ describe("organizations and private accounts", () => {
     assert.ok(!(await names(alice)).includes("hiddenone"));
   });
 
-  test("joining later closes chats with outsiders for writing, on both sides and for every kind of write", async () => {
+  test("a public account that joins keeps its public side, and has both", async () => {
     await temp.register({ username: "tempworker", email: "temp@test.dev" });
     const chat = (await openWith(temp, outsider)).body.conversation;
-    const sent = await outsider.send(chat._id, "before");
-    const sealed = await outsider.seal(chat._id, { t: "after" });
-    const told = once(outsider.socket(), "user:updated", (u) => u._id === temp.id);
-    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(chat.orgId, null);
 
+    // Asked, declined, asked again, let in.
     const r = await temp.post("/api/organization/join", { code });
-    assert.equal(r.body.user.organization.name, "Acme Labs");
-    assert.equal((await told).orgId, r.body.user.organization._id);
+    assert.deepEqual([r.body.user.organization, r.body.user.pending.name, r.body.user.orgOnly], [null, "Acme Labs", false]);
+    assert.ok((await names(temp)).includes("outsider")); // still public meanwhile
+    const s = temp.socket();
+    await connected(s);
+    const declined = once(s, "account:updated", (e) => e.declinedBy);
+    assert.equal((await boss.del(`/api/organization/requests/${temp.id}`)).status, 204);
+    assert.deepEqual([(await declined).declinedBy, (await me(temp)).pending], ["Acme Labs", null]);
+    await temp.post("/api/organization/join", { code });
+    const told = once(outsider.socket(), "user:updated", (u) => u._id === temp.id);
+    await new Promise((res) => setTimeout(res, 200));
+    assert.equal((await boss.post(`/api/organization/requests/${temp.id}`)).status, 200);
+    const now = await me(temp);
+    assert.deepEqual([now.organization.name, now.orgOnly, (await told).orgId], ["Acme Labs", false, now.organization._id]);
     assert.equal((await temp.post("/api/organization/join", { code })).status, 409);
     assert.equal((await temp.post("/api/organization", { name: "Second" })).status, 409);
 
-    assert.equal((await outsider.post(`/api/conversations/${chat._id}/messages`, { e2ee: sealed })).status, 403);
-    assert.equal((await outsider.patch(`/api/messages/${sent.body.message._id}`, { e2ee: sealed })).status, 403);
-    assert.equal((await temp.post(`/api/messages/${sent.body.message._id}/reactions`, { emoji: "👍" })).status, 403);
-    assert.equal((await temp.post(`/api/messages/${sent.body.message._id}/pin`)).status, 403);
-    assert.equal((await temp.get(`/api/conversations/${chat._id}/messages`)).body.items.length, 1); // still readable
-    assert.deepEqual((await names(boss)).sort(), ["acmestaff", "tempworker"]);
+    // Each side has its own people, chats and groups.
+    assert.deepEqual(await names(temp, "", "org"), ["acmeboss", "acmestaff"]);
+    const pub = await names(temp, "", "public");
+    assert.ok(pub.includes("outsider") && !pub.includes("acmestaff"));
+    assert.deepEqual(await names(temp), pub); // public unless asked
+    assert.ok((await names(outsider)).includes("tempworker"));
+    assert.ok((await names(boss)).includes("tempworker"));
+    assert.equal((await outsider.send(chat._id, "still here")).status, 201);
+    assert.equal((await openWith(temp, boss)).status, 404);
+    const inside = await openWith(temp, boss, "org");
+    assert.equal(inside.status, 201);
+    assert.equal(inside.body.conversation.orgId, now.organization._id);
+    assert.equal((await openWith(boss, temp)).body.conversation._id, inside.body.conversation._id);
+    assert.equal((await temp.post("/api/conversations/group", { name: "Mix", memberIds: [staff.id] })).status, 400);
+    const group = (await temp.post("/api/conversations/group", { name: "Team", memberIds: [staff.id], side: "org" })).body.conversation;
+    assert.equal(group.orgId, now.organization._id);
+    assert.equal((await outsider.get(`/api/users/${temp.id}`)).status, 200);
+  });
+
+  test("an account made for an organization can withdraw and become public", async () => {
+    await newbie.register({ username: "newbie", email: "newbie@test.dev", organizationCode: code });
+    assert.equal((await me(boss)).organization.requests, 1);
+    const r = await newbie.post("/api/organization/request/cancel");
+    assert.deepEqual([r.body.user.pending, r.body.user.orgOnly, r.body.user.organization], [null, false, null]);
+    assert.equal((await me(boss)).organization.requests, 0);
+    assert.ok((await names(newbie)).includes("outsider"));
+    assert.ok((await names(outsider)).includes("newbie"));
   });
 
   test("someone removed loses the organization, its people and its groups", async () => {
     const group = (await boss.post("/api/conversations/group", { name: "Project", memberIds: [temp.id, staff.id] })).body.conversation;
-    const direct2 = (await openWith(temp, boss)).body.conversation;
+    const inside = (await openWith(temp, boss, "org")).body.conversation;
+    const outside = (await openWith(temp, outsider, "public")).body.conversation;
     const s = temp.socket();
     await connected(s);
-    const told = once(s, "account:updated");
+    const told = once(s, "account:updated", (e) => e.removedFrom);
     assert.equal((await boss.del(`/api/organization/people/${temp.id}`)).status, 204);
     const event = await told;
     assert.deepEqual([event.removedFrom, event.user.organization], ["Acme Labs", null]);
     assert.equal((await temp.get(`/api/conversations/${group._id}`)).status, 404);
-    assert.equal((await temp.get("/api/users?search=acme")).body.users.length, 0);
-    assert.equal((await boss.get(`/api/conversations/${direct2._id}`)).status, 200);
-    assert.equal((await boss.post(`/api/conversations/${direct2._id}/keys`, { epoch: 1, entries: [{ recipient: boss.id, epk: "a", iv: "a", ct: "a", sig: "a" }] })).status, 403);
+    assert.equal((await temp.get("/api/users?side=org")).status, 403);
+    assert.ok(!(await names(temp, "acme")).length);
+    assert.equal((await boss.get(`/api/conversations/${inside._id}`)).status, 200);
+    assert.equal((await boss.post(`/api/conversations/${inside._id}/keys`, { epoch: 1, entries: [{ recipient: boss.id, epk: "a", iv: "a", ct: "a", sig: "a" }] })).status, 403);
+    assert.equal((await outsider.send(outside._id, "public side untouched")).status, 201);
 
     // The old code stops working once the owner replaces it.
     const next = (await boss.post("/api/organization/code")).body.user.organization.code;
@@ -1003,10 +1074,32 @@ describe("organizations and private accounts", () => {
   });
 
   test("when the owner leaves someone else takes over; an empty organization goes", async () => {
-    assert.equal((await boss.post("/api/organization/leave")).body.user.organization, null);
-    assert.equal((await staff.get("/api/auth/me")).body.user.organization.isOwner, true);
+    const left = (await boss.post("/api/organization/leave")).body.user;
+    assert.deepEqual([left.organization, left.orgOnly], [null, false]);
+    assert.equal((await me(staff)).organization.isOwner, true);
     assert.equal((await staff.post("/api/organization/leave")).status, 200);
     assert.equal((await boss.post("/api/organization", { name: "ACME Labs" })).status, 201);
+  });
+
+  test("accounts and chats from before both sides existed are moved inside their organization", async () => {
+    const { migrateSides } = await import("../src/services/organizations.js");
+    const { Conversation } = await import("../src/models/Conversation.js");
+    const org = (await me(boss)).organization._id;
+    const [x, y] = [client(), client()];
+    await x.register({ username: "oldx", email: "oldx@test.dev" });
+    await y.register({ username: "oldy", email: "oldy@test.dev" });
+    const chat = (await openWith(x, y)).body.conversation;
+    const withOutsider = (await openWith(x, outsider)).body.conversation;
+    const ids = [x.id, y.id].map((id) => new mongoose.Types.ObjectId(id));
+    await User.collection.updateMany({ _id: { $in: ids } }, { $set: { organization: new mongoose.Types.ObjectId(org) }, $unset: { orgOnly: "" } });
+    await migrateSides();
+    await migrateSides(); // twice changes nothing more
+    assert.deepEqual([(await me(x)).orgOnly, (await me(y)).orgOnly], [true, true]);
+    const moved = await Conversation.findById(chat._id).lean();
+    assert.deepEqual([String(moved.organization), moved.directKey.startsWith(`${org}|`)], [org, true]);
+    assert.equal((await Conversation.findById(withOutsider._id).lean()).organization, null);
+    assert.equal((await openWith(x, y)).body.conversation._id, chat._id);
+    assert.equal((await x.send(chat._id, "after the move")).status, 201);
   });
 });
 

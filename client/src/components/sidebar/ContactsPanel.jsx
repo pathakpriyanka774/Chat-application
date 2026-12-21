@@ -2,6 +2,7 @@ import { Building2, Globe, MessageCircle, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { api } from "../../lib/api";
+import { useSide } from "../../lib/access";
 import { formatLastSeen } from "../../lib/format";
 import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
@@ -18,12 +19,13 @@ export function ContactsPanel() {
   const [query, setQuery] = useState("");
   const [users, setUsers] = useState(null);
   const q = query.trim();
+  const side = useSide();
 
   useEffect(() => {
     const ctrl = new AbortController();
     const t = setTimeout(
       () =>
-        api(`/users${api.qs({ search: q, limit: PAGE })}`, { signal: ctrl.signal })
+        api(`/users${api.qs({ search: q, limit: PAGE, side })}`, { signal: ctrl.signal })
           .then(({ users }) => setUsers(users))
           .catch((err) => {
             if (err.name === "AbortError") return;
@@ -36,14 +38,14 @@ export function ContactsPanel() {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [q, me.orgId]);
+  }, [q, side, me.orgId, me.orgOnly]);
 
   const list = useMemo(() => [...(users || [])].sort((a, b) => Number(Boolean(online[b._id])) - Number(Boolean(online[a._id]))), [users, online]);
   const onlineCount = list.filter((u) => online[u._id]).length;
 
   async function open(u) {
     try {
-      const id = await useChat.getState().openDirect(u._id);
+      const id = await useChat.getState().openDirect(u._id, side);
       navigate(`/c/${id}`);
     } catch (err) {
       toast.error("Couldn't start the chat", err.message);
@@ -58,7 +60,7 @@ export function ContactsPanel() {
         </h1>
       </header>
       <p className="contacts-scope">
-        {me.organization ? (
+        {side === "org" ? (
           <>
             <Building2 size={14} /> People in {me.organization.name}
           </>
@@ -100,7 +102,7 @@ export function ContactsPanel() {
         {users && !list.length && (
           <div className="empty">
             <h3>{q ? `No one matches “${query.trim()}”` : "No one else is here yet"}</h3>
-            <p>{q ? "Check the spelling or try their username." : me.organization ? (me.organization.isOwner ? "Share the invite code in your profile with your people." : "People appear here when they join your organization.") : "Invite a friend to create an account."}</p>
+            <p>{q ? "Check the spelling or try their username."  : side === "org" ? (me.organization.isOwner ? "Approve people who ask to join in your profile, or share the invite code." : "People appear here when they join your organization.") : "Invite a friend to create an account."}</p>
           </div>
         )}
       </div>

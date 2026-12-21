@@ -11,8 +11,8 @@ import {
 } from "../middleware/auth.js";
 import { env } from "../config/env.js";
 import { Organization } from "../models/Organization.js";
-import { User } from "../models/User.js";
-import { createOrganization, findByCode, selfDTO } from "../services/organizations.js";
+import { User, toPublicUser } from "../models/User.js";
+import { createOrganization, findByCode, selfDTO, tellOwner } from "../services/organizations.js";
 import { badRequest, conflict, unauthorized } from "../utils/http.js";
 import { organizationCode, organizationName } from "./organization.controller.js";
 
@@ -91,8 +91,9 @@ export async function register(req, res) {
   if (emailTaken) throw conflict("An account with that email already exists");
 
   const _id = new mongoose.Types.ObjectId();
+  // An account made for an organization lives only there. Joining waits for its owner.
   const created = organizationName ? await createOrganization(organizationName, _id) : null;
-  const organization = created?._id ?? (organizationCode ? (await findByCode(organizationCode))._id : null);
+  const asked = organizationCode ? await findByCode(organizationCode) : null;
   let user;
   try {
     user = await User.create({
@@ -101,7 +102,10 @@ export async function register(req, res) {
       email,
       displayName: displayName || username,
       password: await bcrypt.hash(secret, 12),
-      organization,
+      organization: created?._id ?? null,
+      orgOnly: Boolean(created || asked),
+      pendingOrganization: asked?._id ?? null,
+      pendingSince: asked ? new Date() : null,
       kdf,
       publicKeys,
       keyVault,
@@ -110,6 +114,7 @@ export async function register(req, res) {
     if (created) await Organization.deleteOne({ _id: created._id }); // don't keep the name without its owner
     throw err;
   }
+  if (asked) await tellOwner(asked._id, { request: { user: toPublicUser(user), organization: asked.name } });
   setSessionCookie(res, user._id);
   res.status(201).json({ user: await selfDTO(user) });
 }

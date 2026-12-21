@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import { formatListTime } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
 import { receiptMarks, receiptStatus } from "../../lib/receipts";
+import { onSide, useSide } from "../../lib/access";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, sortConversations, useChat } from "../../store/chat";
 import { toast } from "../../store/toast";
@@ -91,13 +92,13 @@ const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) 
   );
 });
 
-function usePeopleSearch(query, existingPeerIds) {
+function usePeopleSearch(query, existingPeerIds, side) {
   const [people, setPeople] = useState([]);
   useEffect(() => {
     if (query.trim().length < 2) return setPeople([]);
     const ctrl = new AbortController();
     const t = setTimeout(() => {
-      api(`/users${api.qs({ search: query.trim(), limit: 8 })}`, { signal: ctrl.signal })
+      api(`/users${api.qs({ search: query.trim(), limit: 8, side })}`, { signal: ctrl.signal })
         .then(({ users }) => setPeople(users.filter((u) => !existingPeerIds.has(u._id))))
         .catch(() => {});
     }, 250);
@@ -105,7 +106,7 @@ function usePeopleSearch(query, existingPeerIds) {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [query, existingPeerIds]);
+  }, [query, existingPeerIds, side]);
   return people;
 }
 
@@ -124,7 +125,10 @@ export function ChatList({ groupsOnly = false }) {
   const q = useDeferredValue(query.trim().toLowerCase());
   const activeFilter = groupsOnly ? "groups" : filter;
 
-  const all = useMemo(() => sortConversations(conversations), [conversations]);
+  const user = useAuth((s) => s.user);
+  const side = useSide();
+  // Only this side's chats; the switch above shows what's new on the other one.
+  const all = useMemo(() => sortConversations(conversations).filter((c) => onSide(c, user, side)), [conversations, user, side]);
   const list = useMemo(
     () =>
       all.filter((c) => {
@@ -136,7 +140,7 @@ export function ChatList({ groupsOnly = false }) {
     [all, activeFilter, q, me]
   );
   const existingPeers = useMemo(() => new Set(all.filter((c) => c.type === "direct").map((c) => peerOf(c, me)?._id)), [all, me]);
-  const people = usePeopleSearch(groupsOnly ? "" : query, existingPeers);
+  const people = usePeopleSearch(groupsOnly ? "" : query, existingPeers, side);
   const unreadChats = all.filter((c) => c.unreadCount > 0).length;
   const pinned = list.filter((c) => c.pinned);
   const rest = list.filter((c) => !c.pinned);
@@ -165,7 +169,7 @@ export function ChatList({ groupsOnly = false }) {
 
   async function startChat(userId) {
     try {
-      const id = await useChat.getState().openDirect(userId);
+      const id = await useChat.getState().openDirect(userId, side);
       setQuery("");
       navigate(`/c/${id}`);
     } catch (err) {

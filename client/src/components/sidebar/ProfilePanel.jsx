@@ -1,8 +1,9 @@
-import { Camera, LoaderCircle, Trash2 } from "lucide-react";
+import { ArrowLeft, Camera, LoaderCircle, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { uploadFile } from "../../lib/api";
 import { useAuth } from "../../store/auth";
 import { toast } from "../../store/toast";
+import { useUI } from "../../store/ui";
 import { UserAvatar } from "../common/Avatar";
 import { OrganizationSection } from "./OrganizationSection";
 
@@ -45,7 +46,11 @@ export function ProfilePanel() {
 
   return (
     <div className="side">
-      <header className="side-head">
+      <header className="side-head profile-head">
+        {/* On phones the profile is opened from Settings */}
+        <button className="icon-btn profile-back" onClick={() => useUI.getState().setSection("settings")} aria-label="Back to settings">
+          <ArrowLeft size={20} />
+        </button>
         <h1>Profile</h1>
       </header>
       <div className="side-scroll scroll profile">

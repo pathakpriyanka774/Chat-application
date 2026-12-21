@@ -151,9 +151,26 @@ export function useRealtime() {
       },
       "saved:changed": (e) => useSaved.getState().applyRemote(e),
       "user:updated": (u) => chat().userUpdated(u),
-      "account:updated": ({ user, removedFrom }) => {
+      "account:updated": ({ user, removedFrom, joined, declinedBy, request }) => {
         useAuth.getState().accountUpdated(user);
         if (removedFrom) toast.info(`You're no longer in ${removedFrom}`, "You can't reach its people or groups any more.");
+        if (declinedBy) toast.info(`${declinedBy} didn't accept your request`, "Ask them for the current invite code if you think that's a mistake.");
+        if (joined) {
+          if (!user.orgOnly) useUI.getState().setSide("org"); // open the organization they just got into
+          toast.success(`You're in ${joined}`, user.orgOnly ? undefined : "Switch between Public and the organization at the top of your chats.");
+        }
+        if (request) {
+          toast.message({
+            title: `${request.user.displayName} wants to join ${request.organization}`,
+            body: "Open to let them in or decline.",
+            user: request.user,
+            onClick: () => {
+              useUI.getState().setSection("profile");
+              if (window.innerWidth < 768) navRef.current("/"); // on phones the profile is under an open chat
+            },
+            duration: 8000,
+          });
+        }
       },
     };
     const attach = (attempt = 0) =>

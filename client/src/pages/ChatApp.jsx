@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Lightbox } from "../components/common/Lightbox";
 import { NavRail } from "../components/NavRail";
+import { SideSwitch } from "../components/org/SideSwitch";
+import { WaitingRoom } from "../components/org/WaitingRoom";
 import { Conversation } from "../components/chat/Conversation";
 import { EmptyChat } from "../components/chat/EmptyChat";
 import { InfoPanel } from "../components/panel/InfoPanel";
@@ -14,6 +16,8 @@ import { SavedPanel } from "../components/saved/SavedPanel";
 import { SettingsPanel } from "../components/sidebar/SettingsPanel";
 import { MOBILE, useMediaQuery, WIDE } from "../hooks/useMediaQuery";
 import { useRealtime } from "../hooks/useRealtime";
+import { hasBothSides, isWaiting, sideOfConv } from "../lib/access";
+import { useAuth } from "../store/auth";
 import { useChat, wasRemoved } from "../store/chat";
 import { usePads } from "../store/pads";
 import { toast } from "../store/toast";
@@ -23,6 +27,9 @@ import "../styles/chat.css";
 import "../styles/panel.css";
 import "../styles/saved.css";
 import "../styles/pad.css";
+
+/** Sections that differ between the public side and the organization. */
+const SWITCHED = new Set(["chats", "groups", "contacts"]);
 
 const PadPanel = lazy(() => import("../components/pad/PadPanel"));
 
@@ -48,14 +55,26 @@ export default function ChatApp() {
   const padFull = useUI((s) => s.padFull);
   const wide = useMediaQuery(WIDE);
   const covered = useMediaQuery(MOBILE) && Boolean(conversationId); // on phones the chat lies over the list
+  const user = useAuth((s) => s.user);
+  const waiting = isWaiting(user);
+  const both = hasBothSides(user);
+  const orgId = user?.organization?._id;
 
+  // Let in (or out) meanwhile: the chats change with it.
   useEffect(() => {
+    if (waiting) return;
     useChat
       .getState()
       .loadConversations()
       .then(() => useChat.getState().preloadRecent())
       .catch((err) => toast.error("Couldn't load your chats", err.message));
-  }, []);
+  }, [waiting, orgId]);
+
+  // A chat opened from the other side (a notification, a link) brings its side along.
+  const convSide = useChat((s) => (conversationId && s.conversations[conversationId] ? sideOfConv(s.conversations[conversationId], user) : null));
+  useLayoutEffect(() => {
+    if (both && convSide && useUI.getState().side !== convSide) useUI.getState().setSide(convSide);
+  }, [both, convSide]);
 
   // Before painting, so a chat appears complete (unread line, panels) in one step.
   useLayoutEffect(() => {
@@ -80,10 +99,13 @@ export default function ChatApp() {
 
   const showPanel = Boolean(panel && conversationId && exists);
 
+  if (waiting) return <WaitingRoom />;
+
   return (
     <div className="shell topo" data-view={conversationId ? "chat" : "list"} data-panel={showPanel ? panel : "none"} data-full={padFull}>
       <NavRail inert={covered} />
       <section className="pane list-pane" aria-label="Sidebar" inert={covered}>
+        {both && SWITCHED.has(section) && <SideSwitch />}
         {SECTIONS[section]?.() ?? <ChatList />}
       </section>
       <main className="pane chat-pane">

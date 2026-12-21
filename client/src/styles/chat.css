@@ -830,7 +830,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--fs-15, 15px);
+  font-size: var(--fs-15);
 }
 .msg-react.menu {
   position: absolute;

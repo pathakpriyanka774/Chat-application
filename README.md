@@ -21,7 +21,7 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | Search | Conversation list and people search; search inside a chat (runs in the browser, on decrypted messages) with highlighted matches |
 | Groups | Create, rename, describe, set a photo; admins add/remove members and promote/demote; system messages for changes |
 | Chat actions | Hover a chat (or tap ⋮ on touch screens) to pin, mute or delete it. **Delete for me** hides a direct chat and its history for you only, and it comes back, empty, if they write again; in a group it means leaving. **Delete for everyone** removes the chat, messages, keys and files for every member (either person in a direct chat; admins only in a group) |
-| Organizations and privacy | Sign up on your own (the default), join an organization with its invite code, or create one. People in an organization find and message only each other. Without one, your account is public unless you make it private in your profile ([details](#who-can-reach-whom)) |
+| Organizations and privacy | Sign up on your own (the default), ask to join an organization with its invite code, or create one. Its owner approves everyone who asks. A public account in an organization switches between **Public** and the organization with one tap; each side has its own chats, groups and contacts. An account made for an organization lives only there. Public accounts can be private ([details](#who-can-reach-whom)) |
 | Saved | A private, encrypted place for files, photos, videos, audio, links and notes. Choose Save on any message, use the bookmark in shared media, or drag things in from a chat or your computer. Drag them back onto a chat, or choose Send to chat. Items can have your own note, a collection and a pin, and link back to the original message |
 | Notepad | A page beside any chat where you type, draw or dictate. Private until you turn on **Show to…**; then it appears in the other person's chat window and follows you live. Let people edit, and you write on it together. Send it to the chat as a picture or text, or save a copy to Saved |
 | Info panel | Profile or group info, shared Media / Files / Links / Voice with counts, members, mute, pin, clear history |
@@ -169,15 +169,20 @@ The migration groups old messages into one direct conversation per pair of users
 
 ## Who can reach whom
 
-| Account | Who can find and message it |
-| --- | --- |
-| No organization (default) | Everyone else without an organization |
-| No organization, private | Only people who already have a direct chat with it. It can still start chats itself |
-| In an organization | Only people in the same organization |
+ChitChat has a public side and organizations. Every chat and group belongs to one side.
 
-- **Joining needs the invite code.** The person who creates an organization owns it, sees the code in their profile, can replace it, and can remove people. If the owner leaves, the longest-standing account takes over.
-- **Groups belong to the side they were created on.** Leaving an organization, or being removed, also means leaving its groups.
-- **Chats that cross the border become read-only** for both people when one of them joins or leaves an organization. Nothing is deleted.
+| Account | Sides | Finds and messages |
+| --- | --- | --- |
+| Public (default) | Public | Everyone public, except private accounts |
+| Public, private | Public | Only people who already have a direct chat with it. It can still start chats itself |
+| Public, in an organization | Public and the organization | On each side, its people. The app switches between them with one tap at the top of Chats, Groups and Contacts |
+| Made for an organization (signed up with its code, or created it) | The organization | Only its people |
+
+- **Joining is a request.** With the invite code, people ask to join; the organization's owner sees the requests in their profile (and a notification) and lets each person in or declines. Someone who signed up with a code sees no one, and no one sees them, until they're let in. They can withdraw and use ChitChat as a public account instead.
+- **The owner** sees the code, can replace it (people already in stay) and can remove people. If the owner leaves, the longest-standing account takes over.
+- **Two people can have two chats**, one on each side, when both are public accounts in the same organization.
+- **Leaving an organization**, or being removed, also means leaving its groups. Its chats become read-only. An account made for the organization becomes a public one.
+- **Accounts from before** this model that were in an organization are moved to "made for it", and their chats with each other inside it, when the server starts. Nothing is deleted.
 - The server enforces all of this in `server/src/services/access.js`; the clients only hide what wouldn't work.
 
 ## End-to-end encryption
@@ -262,7 +267,8 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | GET | `/keys` | My wrapped conversation keys, with their creators' signing keys |
 | GET / POST | `/conversations/:id/keys[?epoch]` | Fetch or publish a conversation key epoch (one signed copy per member) |
 | GET / PATCH | `/users`, `/users/me` | Search the people I can reach, update profile and privacy |
-| POST | `/organization`, `/organization/join`, `/organization/leave` | Create, join with an invite code, leave |
+| POST | `/organization`, `/organization/join`, `/organization/leave`, `/organization/request/cancel` | Create, ask to join with an invite code, leave, withdraw the request |
+| GET / POST / DELETE | `/organization/requests`, `/organization/requests/:userId` | Requests to join; let someone in or decline (owner) |
 | POST / DELETE | `/organization/code`, `/organization/people/:userId` | New invite code, remove someone (owner) |
 | POST | `/uploads` | Upload one file (`file` field), returns an attachment descriptor |
 | GET | `/conversations` | My conversations with unread counts |

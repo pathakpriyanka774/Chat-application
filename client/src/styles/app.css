@@ -316,6 +316,42 @@
 }
 
 /* ================= Settings / profile / calls ================= */
+.settings-me {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: calc(100% - 16px);
+  margin: 0 8px 18px;
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--paper-2);
+  text-align: left;
+  color: var(--text-3);
+}
+.settings-me:active,
+.settings-me:hover {
+  background: var(--iris-wash);
+}
+.settings-me-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.settings-me strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: var(--fs-15);
+  font-weight: 650;
+}
+.settings-me small {
+  font-size: var(--fs-13);
+  line-height: 1.35;
+}
+.profile-back {
+  display: none;
+}
 .settings section,
 .profile > section {
   display: grid;
@@ -480,6 +516,13 @@
   .rail-logo,
   .rail-foot {
     display: none;
+  }
+  .profile-head {
+    justify-content: flex-start;
+    padding-left: 10px;
+  }
+  .profile-back {
+    display: inline-grid;
   }
   .rail-items {
     display: flex;
@@ -651,4 +694,125 @@
   .chat-item:hover .chat-row:not([aria-current="true"]) {
     background: var(--paper-2);
   }
+}
+
+/* ================= Public side and organization ================= */
+.side-switch {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  margin: 14px 14px 0;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--paper-2);
+}
+.list-pane > .side-switch ~ .side {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.list-pane > .side-switch ~ .side > .side-head {
+  padding-top: 14px;
+}
+.side-switch button {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+.side-switch button > span:not(.badge) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-switch button svg {
+  flex: none;
+}
+.side-switch button[aria-selected="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow-1);
+}
+/* Inside the organization the switch takes its colour, so it's clear where you are. */
+.side-switch.is-org button[aria-selected="true"] {
+  background: var(--iris);
+  color: #fff;
+}
+.side-switch .badge {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--iris);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.org-card.is-pending {
+  background: var(--paper-2);
+  color: var(--text-2);
+}
+.org-card.is-pending strong {
+  color: var(--ink);
+}
+.person .icon-btn.accept {
+  background: var(--iris);
+  color: #fff;
+}
+
+/* Made for an organization, not let in yet */
+.waiting {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.waiting-card {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(460px, 100%);
+  padding: 36px 28px 24px;
+  border-radius: var(--r-shell);
+  background: var(--paper);
+  box-shadow: var(--shadow-2);
+  text-align: center;
+}
+.waiting-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--iris-wash);
+  color: var(--iris-text);
+}
+.waiting-card h1 {
+  font-size: var(--fs-22);
+  text-wrap: balance;
+}
+.waiting-card p {
+  color: var(--text-2);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.waiting-actions {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin-top: 6px;
+}
+.waiting-logout {
+  margin-top: 4px;
 }

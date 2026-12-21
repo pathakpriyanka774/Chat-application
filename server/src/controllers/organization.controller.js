@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Conversation } from "../models/Conversation.js";
 import { Organization } from "../models/Organization.js";
 import { User, toPublicUser } from "../models/User.js";
-import { createOrganization, findByCode, renewCode, replaceOwner, selfDTO } from "../services/organizations.js";
+import { createOrganization, findByCode, renewCode, replaceOwner, requestToJoin, selfDTO, tellOwner } from "../services/organizations.js";
 import { emitToConversations, emitToUser } from "../socket/index.js";
 import { assertObjectId, badRequest, conflict, forbidden, notFound } from "../utils/http.js";
 import { removeFromGroup } from "./conversation.controller.js";
@@ -24,30 +24,55 @@ async function announce(user, extra) {
 }
 
 /** Only from "no organization", so two requests at once can't end up in two. */
-const enter = (userId, organization) =>
-  User.findOneAndUpdate({ _id: userId, organization: null }, { $set: { organization } }, { returnDocument: "after" }).lean();
+const enter = (userId, organization, filter = {}) =>
+  User.findOneAndUpdate(
+    { _id: userId, organization: null, ...filter },
+    { $set: { organization, pendingOrganization: null, pendingSince: null } },
+    { returnDocument: "after" }
+  ).lean();
 
 export async function create(req, res) {
-  if (!(await User.exists({ _id: req.userId, organization: null }))) throw conflict(ONE);
+  const before = await User.findOne({ _id: req.userId, organization: null }, { pendingOrganization: 1 }).lean();
+  if (!before) throw conflict(ONE);
   const org = await createOrganization(req.body.name, req.userId);
   const user = await enter(req.userId, org._id);
   if (!user) {
     await Organization.deleteOne({ _id: org._id });
     throw conflict(ONE);
   }
+  if (before.pendingOrganization) await tellOwner(before.pendingOrganization); // that request is off
   res.status(201).json({ user: await announce(user) });
 }
 
+/** With the code, ask to join. The owner lets people in (see approve). */
 export async function join(req, res) {
   const org = await findByCode(req.body.code);
-  const user = await enter(req.userId, org._id);
+  const before = await User.findById(req.userId, { pendingOrganization: 1 }).lean();
+  const user = await requestToJoin(req.userId, org);
   if (!user) throw conflict(ONE);
+  if (before?.pendingOrganization && String(before.pendingOrganization) !== String(org._id)) await tellOwner(before.pendingOrganization);
+  const self = await selfDTO(user);
+  emitToUser(req.userId, "account:updated", { user: self });
+  res.json({ user: self });
+}
+
+/** Withdraw a request. Someone whose account was made for an organization and who isn't in one becomes public. */
+export async function cancelRequest(req, res) {
+  const before = await User.findById(req.userId, { pendingOrganization: 1, organization: 1, orgOnly: 1 }).lean();
+  if (!before) throw notFound("Account not found");
+  const user = await User.findOneAndUpdate(
+    { _id: req.userId, organization: before.organization },
+    { $set: { pendingOrganization: null, pendingSince: null, ...(!before.organization && { orgOnly: false }) } },
+    { returnDocument: "after" }
+  ).lean();
+  if (!user) throw conflict("Your organization changed meanwhile. Try again.");
+  if (before.pendingOrganization) await tellOwner(before.pendingOrganization);
   res.json({ user: await announce(user) });
 }
 
-/** Take someone out of their organization, and with it out of its groups. */
+/** Take someone out of their organization, and with it out of its groups. An account made for it becomes public. */
 async function takeOut(userId, organization, extra) {
-  const user = await User.findOneAndUpdate({ _id: userId, organization }, { $set: { organization: null } }, { returnDocument: "after" }).lean();
+  const user = await User.findOneAndUpdate({ _id: userId, organization }, { $set: { organization: null, orgOnly: false } }, { returnDocument: "after" }).lean();
   if (!user) throw notFound("That person isn't in the organization");
   for (const conv of await Conversation.find({ type: "group", organization, "participants.user": userId })) {
     await removeFromGroup(conv, String(userId), String(userId));
@@ -82,5 +107,36 @@ export async function removePerson(req, res) {
   const target = assertObjectId(req.params.userId, "user id");
   if (target === req.userId) throw badRequest("To leave your own organization, use Leave");
   await takeOut(target, org._id, { removedFrom: org.name });
+  res.status(204).end();
+}
+
+/** For the owner: who asked to join, oldest first. */
+export async function requests(req, res) {
+  const org = await ownedBy(req.userId);
+  const users = await User.find({ pendingOrganization: org._id, organization: null }).sort({ pendingSince: 1 }).lean();
+  res.json({ requests: users.map((u) => ({ user: toPublicUser(u), since: u.pendingSince, orgOnly: Boolean(u.orgOnly) })) });
+}
+
+export async function approve(req, res) {
+  const org = await ownedBy(req.userId);
+  const target = assertObjectId(req.params.userId, "user id");
+  const user = await enter(target, org._id, { pendingOrganization: org._id });
+  if (!user) throw notFound("They're no longer waiting to join");
+  await announce(user, { joined: org.name });
+  await tellOwner(org._id);
+  res.json({ user: toPublicUser(user) });
+}
+
+export async function decline(req, res) {
+  const org = await ownedBy(req.userId);
+  const target = assertObjectId(req.params.userId, "user id");
+  const user = await User.findOneAndUpdate(
+    { _id: target, pendingOrganization: org._id },
+    { $set: { pendingOrganization: null, pendingSince: null } },
+    { returnDocument: "after" }
+  ).lean();
+  if (!user) throw notFound("They're no longer waiting to join");
+  emitToUser(target, "account:updated", { user: await selfDTO(user), declinedBy: org.name });
+  await tellOwner(org._id);
   res.status(204).end();
 }

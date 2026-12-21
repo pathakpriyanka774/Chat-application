@@ -1,64 +1,13 @@
-import { Building2, Copy, LoaderCircle, LogOut, RefreshCw, UserMinus, Users } from "lucide-react";
+import { Building2, Check, Clock, Copy, LoaderCircle, LogOut, RefreshCw, UserCheck, UserMinus, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
+import { formatRelative } from "../../lib/format";
 import { useAuth } from "../../store/auth";
 import { toast } from "../../store/toast";
 import { UserAvatar } from "../common/Avatar";
 import { Confirm } from "../common/Confirm";
 import { Modal } from "../common/Modal";
-
-const FORMS = {
-  join: { title: "Join an organization", label: "Invite code", placeholder: "ABCDE-12345", button: "Join", send: "joinOrganization", hint: "The person who set up the organization has the code." },
-  create: { title: "Create an organization", label: "Organization name", placeholder: "e.g. Acme Labs", button: "Create", send: "createOrganization", hint: "You'll get an invite code to share with your people." },
-};
-
-function EnterForm({ kind, onClose }) {
-  const form = FORMS[kind];
-  const [value, setValue] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await useAuth.getState()[form.send](value.trim());
-      toast.success(`You're now in ${useAuth.getState().user.organization.name}`);
-      onClose();
-    } catch (err) {
-      setError(err.message);
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal title={form.title} onClose={onClose} width={420}>
-      <form className="modal-body stack" onSubmit={submit}>
-        <label className="field">
-          <span>{form.label}</span>
-          <input
-            className="input"
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setError("");
-            }}
-            placeholder={form.placeholder}
-            maxLength={60}
-            autoFocus
-            autoComplete="off"
-            aria-invalid={Boolean(error)}
-          />
-          {error ? <em className="field-error">{error}</em> : <small className="field-hint">{form.hint}</small>}
-        </label>
-        <p className="panel-hint">From then on you can only find and message people in the organization, and only they can find you. Your other chats stay readable, but you can't write in them.</p>
-        <button className="btn btn-primary btn-block" disabled={busy || value.trim().length < 2}>
-          {busy && <LoaderCircle size={17} className="spinner" />} {form.button}
-        </button>
-      </form>
-    </Modal>
-  );
-}
+import { JoinForm } from "../org/JoinForm";
 
 /** For the owner: everyone in the organization, with a way to take them out. */
 function PeopleDialog({ name, onClose }) {
@@ -66,7 +15,7 @@ function PeopleDialog({ name, onClose }) {
   const [removing, setRemoving] = useState(null);
 
   useEffect(() => {
-    api("/users?limit=100")
+    api("/users?limit=100&side=org")
       .then(({ users }) => setUsers(users))
       .catch((err) => {
         setUsers([]);
@@ -126,10 +75,79 @@ function PeopleDialog({ name, onClose }) {
   );
 }
 
-/** Profile: who can find me. In an organization, only its people; otherwise everyone, unless I'm private. */
+/** For the owner: who asked to join, to let in or not. */
+function RequestsDialog({ name, onClose }) {
+  const count = useAuth((s) => s.user.organization?.requests ?? 0);
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState(null);
+
+  // Again whenever the count changes: someone asked, or withdrew.
+  useEffect(() => {
+    api("/organization/requests")
+      .then(({ requests }) => setList(requests))
+      .catch((err) => {
+        setList([]);
+        toast.error("Couldn't load the requests", err.message);
+      });
+  }, [count]);
+
+  async function answer(r, approve) {
+    setBusy(r.user._id);
+    try {
+      await api(`/organization/requests/${r.user._id}`, { method: approve ? "POST" : "DELETE" });
+      setList((l) => l.filter((x) => x.user._id !== r.user._id));
+      if (approve) toast.success(`${r.user.displayName} is in ${name}`);
+      else toast.info(`${r.user.displayName}'s request was declined`);
+    } catch (err) {
+      toast.error("That didn't work", err.message);
+    }
+    setBusy(null);
+  }
+
+  return (
+    <Modal title={`Requests to join ${name}`} onClose={onClose} width={440}>
+      <div className="modal-body picker">
+        <ul className="people scroll" aria-busy={!list}>
+          {!list && (
+            <li className="empty">
+              <LoaderCircle className="spinner" size={20} />
+            </li>
+          )}
+          {list?.length === 0 && (
+            <li className="empty">
+              <p>No one is waiting. People who use your invite code appear here.</p>
+            </li>
+          )}
+          {list?.map((r) => (
+            <li key={r.user._id} className="person">
+              <UserAvatar user={r.user} size={40} />
+              <span>
+                <strong>{r.user.displayName}</strong>
+                <small>
+                  @{r.user.username} · {r.orgOnly ? "new account" : "public account"} · asked {formatRelative(r.since)}
+                </small>
+              </span>
+              <button className="icon-btn" onClick={() => answer(r, false)} disabled={busy === r.user._id} aria-label={`Decline ${r.user.displayName}`} title="Decline">
+                <X size={18} />
+              </button>
+              <button className="icon-btn accept" onClick={() => answer(r, true)} disabled={busy === r.user._id} aria-label={`Let ${r.user.displayName} in`} title="Let in">
+                <Check size={18} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Profile: who can find me. On the public side everyone, unless I'm private. In an organization,
+ * its people; a public account in one has both sides.
+ */
 export function OrganizationSection() {
   const user = useAuth((s) => s.user);
-  const [dialog, setDialog] = useState(null); // join | create | people | code | leave
+  const [dialog, setDialog] = useState(null); // join | create | people | requests | code | leave | cancel
   const [busy, setBusy] = useState(false);
   const org = user.organization;
   const close = () => setDialog(null);
@@ -147,13 +165,29 @@ export function OrganizationSection() {
   return (
     <section className="org-section">
       <h2 className="side-label">Who can find you</h2>
+      {!user.orgOnly && (
+        <div className="setting-row">
+          <span>
+            <strong>Private account</strong>
+            <small>
+              {user.isPrivate ? "Only people you already chat with can find or message you. You can still message others." : "Anyone on ChitChat can find and message you."}
+              {org ? ` This is about your public side; in ${org.name}, its people find you.` : ""}
+            </small>
+          </span>
+          <button role="switch" className="switch" aria-checked={Boolean(user.isPrivate)} aria-label="Private account" disabled={busy} onClick={() => setPrivate(!user.isPrivate)} />
+        </div>
+      )}
       {org ? (
         <>
           <div className="org-card">
             <Building2 size={20} aria-hidden="true" />
             <span>
               <strong>{org.name}</strong>
-              <small>Only people in this organization can find and message you.</small>
+              <small>
+                {user.orgOnly
+                  ? "Your account is for this organization: only its people can find and message you."
+                  : "Its people find you there. Switch between Public and the organization at the top of your chats."}
+              </small>
             </span>
           </div>
           {org.isOwner && (
@@ -180,6 +214,11 @@ export function OrganizationSection() {
           )}
           <div className="org-actions">
             {org.isOwner && (
+              <button className={`btn btn-sm ${org.requests ? "btn-primary" : "btn-soft"}`} onClick={() => setDialog("requests")}>
+                <UserCheck size={15} /> Requests{org.requests ? ` (${org.requests})` : ""}
+              </button>
+            )}
+            {org.isOwner && (
               <button className="btn btn-soft btn-sm" onClick={() => setDialog("people")}>
                 <Users size={15} /> People
               </button>
@@ -189,19 +228,27 @@ export function OrganizationSection() {
             </button>
           </div>
         </>
+      ) : user.pending ? (
+        <>
+          <div className="org-card is-pending">
+            <Clock size={20} aria-hidden="true" />
+            <span>
+              <strong>Waiting for {user.pending.name}</strong>
+              <small>You asked to join {formatRelative(user.pending.since)}. You're in as soon as its admin approves it.</small>
+            </span>
+          </div>
+          <div className="org-actions">
+            <button className="btn btn-ghost btn-sm" onClick={() => setDialog("cancel")}>
+              <X size={15} /> Withdraw request
+            </button>
+          </div>
+        </>
       ) : (
         <>
           <div className="setting-row">
             <span>
-              <strong>Private account</strong>
-              <small>{user.isPrivate ? "Only people you already chat with can find or message you. You can still message others." : "Anyone on ChitChat can find and message you."}</small>
-            </span>
-            <button role="switch" className="switch" aria-checked={Boolean(user.isPrivate)} aria-label="Private account" disabled={busy} onClick={() => setPrivate(!user.isPrivate)} />
-          </div>
-          <div className="setting-row">
-            <span>
               <strong>Organization</strong>
-              <small>None. In one, only its people can find and message you.</small>
+              <small>None. Join one to also chat with its people, with one tap between them and your public chats.</small>
             </span>
           </div>
           <div className="org-actions">
@@ -215,8 +262,26 @@ export function OrganizationSection() {
         </>
       )}
 
-      {FORMS[dialog] && <EnterForm kind={dialog} onClose={close} />}
+      {(dialog === "join" || dialog === "create") && <JoinForm kind={dialog} onClose={close} />}
       {dialog === "people" && org && <PeopleDialog name={org.name} onClose={close} />}
+      {dialog === "requests" && org && <RequestsDialog name={org.name} onClose={close} />}
+      {dialog === "cancel" && user.pending && (
+        <Confirm
+          title="Withdraw your request?"
+          body={`${user.pending.name}'s admin won't see it any more. You can ask again with the code.`}
+          confirmLabel="Withdraw"
+          onClose={close}
+          onConfirm={() =>
+            useAuth
+              .getState()
+              .cancelJoinRequest()
+              .catch((err) => {
+                toast.error("Couldn't withdraw it", err.message);
+                throw err;
+              })
+          }
+        />
+      )}
       {dialog === "code" && (
         <Confirm
           title="Create a new invite code?"
@@ -238,7 +303,11 @@ export function OrganizationSection() {
       {dialog === "leave" && org && (
         <Confirm
           title={`Leave ${org.name}?`}
-          body={`You also leave its groups, and you can't write to its people any more. ${user.isPrivate ? "Your account stays private." : "Anyone on ChitChat will be able to find you, unless you make your account private."}${org.isOwner ? " Someone else in the organization becomes its owner; if there's no one, it's removed." : ""}`}
+          body={`You also leave its groups, and you can't write to its people any more. ${
+            user.orgOnly
+              ? `Your account becomes a public one: anyone on ChitChat will be able to find you, unless you make it private.`
+              : "Your public chats stay as they are."
+          }${org.isOwner ? " Someone else in the organization becomes its owner; if there's no one, it's removed." : ""}`}
           confirmLabel="Leave"
           onClose={close}
           onConfirm={() =>

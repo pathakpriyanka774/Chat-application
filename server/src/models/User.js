@@ -26,6 +26,11 @@ const userSchema = new mongoose.Schema(
     lastSeen: { type: Date, default: Date.now },
     // Who can find and message this account: see services/access.js.
     organization: { type: mongoose.Schema.Types.ObjectId, ref: "Organization", default: null, index: true },
+    // Made for an organization (signed up with its code, or creating it): no public side.
+    orgOnly: { type: Boolean, default: false },
+    // Asked to join with an invite code; the organization's owner lets them in or not.
+    pendingOrganization: { type: mongoose.Schema.Types.ObjectId, ref: "Organization", default: null, index: true },
+    pendingSince: { type: Date, default: null },
     isPrivate: { type: Boolean, default: false },
     // Legacy (2023) fields: base64 SVG avatars from multiavatar
     isAvatarImageSet: { type: Boolean, select: false },
@@ -42,7 +47,7 @@ const userSchema = new mongoose.Schema(
 );
 
 /** Fields safe to expose to other users. */
-export const PUBLIC_USER_FIELDS = "username displayName bio avatar avatarImage lastSeen publicKeys organization";
+export const PUBLIC_USER_FIELDS = "username displayName bio avatar avatarImage lastSeen publicKeys organization orgOnly";
 
 export function toPublicUser(u) {
   if (!u) return null;
@@ -55,6 +60,7 @@ export function toPublicUser(u) {
     avatar: u.avatar || (u.avatarImage ? `data:image/svg+xml;base64,${u.avatarImage}` : ""),
     lastSeen: u.lastSeen,
     orgId: u.organization ? String(u.organization) : null,
+    orgOnly: Boolean(u.orgOnly),
     publicKeys: u.publicKeys?.dh ? { dh: u.publicKeys.dh, sign: u.publicKeys.sign } : null,
   };
 }

@@ -109,7 +109,10 @@ export const useAuth = create((set, get) => ({
   },
 
   createOrganization: async (name) => set({ user: (await api("/organization", { method: "POST", body: { name } })).user }),
+  /** Asks to join: the organization's owner lets people in. */
   joinOrganization: async (code) => set({ user: (await api("/organization/join", { method: "POST", body: { code } })).user }),
+  /** Withdraws the request. An account made for an organization that isn't in one becomes public. */
+  cancelJoinRequest: async () => set({ user: (await api("/organization/request/cancel", { method: "POST" })).user }),
   leaveOrganization: async () => set({ user: (await api("/organization/leave", { method: "POST" })).user }),
   renewInviteCode: async () => set({ user: (await api("/organization/code", { method: "POST" })).user }),
 

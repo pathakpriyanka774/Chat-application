@@ -31,6 +31,7 @@ import { dragSource } from "../../lib/drag";
 import { formatLastSeen, formatListTime, hostOf, plural } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
 import { useMediaQuery, WIDE } from "../../hooks/useMediaQuery";
+import { sideOfConv } from "../../lib/access";
 import { useAuth } from "../../store/auth";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
 import { sourceOf, useSaved } from "../../store/saved";
@@ -375,7 +376,7 @@ function Members({ conv, me, isAdmin }) {
               <button
                 className="member"
                 disabled={self}
-                onClick={() => act(async () => navigate(`/c/${await useChat.getState().openDirect(p.user._id)}`))}
+                onClick={() => act(async () => navigate(`/c/${await useChat.getState().openDirect(p.user._id, sideOfConv(conv, useAuth.getState().user))}`))}
                 title={self ? undefined : `Message ${p.user.displayName}`}
               >
                 <UserAvatar user={p.user} size={38} online={!self && Boolean(online[p.user._id])} />

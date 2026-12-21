@@ -1,7 +1,9 @@
 import { Check, LoaderCircle, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
+import { sideOfConv, useSide } from "../../lib/access";
 import { api } from "../../lib/api";
+import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
 import { toast } from "../../store/toast";
 import { UserAvatar } from "../common/Avatar";
@@ -21,12 +23,14 @@ export function PeoplePicker({ mode, conversation, onClose }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
+  const current = useSide();
+  const side = conversation ? sideOfConv(conversation, useAuth.getState().user) : current; // adding to a group: its side
   const exclude = useMemo(() => new Set(conversation?.participants.map((p) => p.user._id) ?? []), [conversation]);
 
   useEffect(() => {
     const ctrl = new AbortController();
     const t = setTimeout(() => {
-      api(`/users${api.qs({ search: query.trim(), limit: 50 })}`, { signal: ctrl.signal })
+      api(`/users${api.qs({ search: query.trim(), limit: 50, side })}`, { signal: ctrl.signal })
         .then(({ users }) => setUsers(users.filter((u) => !exclude.has(u._id))))
         .catch((err) => err.name !== "AbortError" && setUsers([]));
     }, query ? 200 : 0);
@@ -34,7 +38,7 @@ export function PeoplePicker({ mode, conversation, onClose }) {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [query, exclude]);
+  }, [query, exclude, side]);
 
   const toggle = (u) =>
     setSelected((s) => (s.some((x) => x._id === u._id) ? s.filter((x) => x._id !== u._id) : [...s, u]));
@@ -43,7 +47,7 @@ export function PeoplePicker({ mode, conversation, onClose }) {
     if (mode !== "chat") return toggle(u);
     setBusy(true);
     try {
-      const id = await useChat.getState().openDirect(u._id);
+      const id = await useChat.getState().openDirect(u._id, side);
       onClose();
       navigate(`/c/${id}`);
     } catch (err) {
@@ -57,7 +61,7 @@ export function PeoplePicker({ mode, conversation, onClose }) {
     try {
       const ids = selected.map((u) => u._id);
       if (mode === "group") {
-        const id = await useChat.getState().createGroup({ name: name.trim(), description: description.trim(), memberIds: ids });
+        const id = await useChat.getState().createGroup({ name: name.trim(), description: description.trim(), memberIds: ids, side });
         onClose();
         navigate(`/c/${id}`);
         toast.success("Group created", name.trim());

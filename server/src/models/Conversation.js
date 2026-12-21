@@ -30,13 +30,14 @@ const participantSchema = new mongoose.Schema(
 const conversationSchema = new mongoose.Schema(
   {
     type: { type: String, enum: ["direct", "group"], required: true },
-    // Sorted "<idA>:<idB>" so a pair of users only ever has one direct chat
+    // Sorted "<idA>:<idB>" so a pair of users only ever has one direct chat on each side;
+    // inside an organization it's prefixed with "<orgId>|" (see directKeyFor)
     directKey: { type: String },
     name: { type: String, trim: true, maxlength: 60 },
     description: { type: String, trim: true, maxlength: 300, default: "" },
     avatar: { type: String, default: "" },
     createdBy: { type: ObjectId, ref: "User" },
-    // Groups: the organization they belong to, or none. Direct chats follow their two people.
+    // The side it belongs to: an organization, or the public side (null). See services/access.js.
     organization: { type: ObjectId, ref: "Organization", default: null },
     participants: { type: [participantSchema], default: [] },
     lastMessage: { type: ObjectId, ref: "Message" },
@@ -61,6 +62,6 @@ conversationSchema.methods.participantOf = function participantOf(userId) {
   return this.participants.find((p) => String(p.user?._id ?? p.user) === id);
 };
 
-export const directKeyFor = (a, b) => [String(a), String(b)].sort().join(":");
+export const directKeyFor = (a, b, organization = null) => `${organization ? `${organization}|` : ""}${[String(a), String(b)].sort().join(":")}`;
 
 export const Conversation = mongoose.model("Conversation", conversationSchema, "conversations");

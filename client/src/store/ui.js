@@ -13,6 +13,7 @@ export const useUI = create(
 
       section: "chats", // chats | contacts | groups | calls | settings | profile
       filter: "all", // all | unread | groups
+      side: "public", // public | org: which side of a public account in an organization is shown (see lib/access.js)
       panel: null, // null | info | search | thread | pad
       padId: null, // open notepad (null = the list of notepads)
       padFull: false, // notepad covers the conversation
@@ -25,6 +26,7 @@ export const useUI = create(
       /** On medium screens a notepad takes the sidebar's place, so picking a section closes it. */
       setSection: (section) => set((s) => (s.panel === "pad" && window.innerWidth < 1360 ? { section, panel: null, padFull: false } : { section })),
       setFilter: (filter) => set({ filter }),
+      setSide: (side) => set({ side }),
       /** "info" or "search" — also remembers that the user likes the panel open. */
       openPanel: (panel) => set({ panel, infoOpen: true }),
       closePanel: () => set({ panel: null, threadRootId: null, infoOpen: false }),
@@ -41,7 +43,7 @@ export const useUI = create(
     }),
     {
       name: "chitchat-ui",
-      partialize: (s) => ({ theme: s.theme, notify: s.notify, enterToSend: s.enterToSend, infoOpen: s.infoOpen }),
+      partialize: (s) => ({ theme: s.theme, notify: s.notify, enterToSend: s.enterToSend, infoOpen: s.infoOpen, side: s.side }),
     }
   )
 );

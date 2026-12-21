@@ -52,6 +52,10 @@ router.get("/users/:id", users.getUser);
 router.post("/organization", organizationLimiter, validate(organizations.createSchema), organizations.create);
 router.post("/organization/join", organizationLimiter, validate(organizations.joinSchema), organizations.join);
 router.post("/organization/leave", organizations.leave);
+router.post("/organization/request/cancel", organizations.cancelRequest);
+router.get("/organization/requests", organizations.requests);
+router.post("/organization/requests/:userId", organizations.approve);
+router.delete("/organization/requests/:userId", organizations.decline);
 router.post("/organization/code", organizationLimiter, organizations.newCode);
 router.delete("/organization/people/:userId", organizations.removePerson);
 
