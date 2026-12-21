@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { useFileUrl } from "../../hooks/useFileUrl";
 import { downloadAttachment } from "../../lib/e2ee";
 import { formatBytes, formatRelative, hostOf } from "../../lib/format";
+import { usePads } from "../../store/pads";
 import { goToSource, isFileItem, itemAttachment, itemText, itemTitle, MAX_BODY, useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
@@ -70,6 +71,20 @@ export function SavedItemView({ item, collections, defaultCollection = "", onClo
     box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`;
     if (scroller) scroller.scrollTop = top;
   }, [draft.body]);
+  // A notepad copy saved without a title takes the notepad's name, if it still has one.
+  const fromPad = !item?.title && item?.source?.padId ? item.source : null;
+  useEffect(() => {
+    if (!fromPad) return;
+    let stale = false;
+    (async () => {
+      if (!usePads.getState().byId[fromPad.padId]) await usePads.getState().load(fromPad.convId).catch(() => {});
+      const name = usePads.getState().byId[fromPad.padId]?.title?.trim();
+      if (!stale && name) setDraft((d) => (d.title ? d : { ...d, title: name }));
+    })();
+    return () => {
+      stale = true;
+    };
+  }, [fromPad?.padId, fromPad?.convId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [collection, setCollection] = useState(draft.collection);
   const [state, setState] = useState("idle"); // idle | saving | saved | error
   const [id, setId] = useState(item?._id || null);

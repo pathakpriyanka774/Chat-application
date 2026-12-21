@@ -28,12 +28,16 @@ const TOOLS = [
   { id: "eraser", label: "Eraser", icon: Eraser },
 ];
 
-/** Owner's title field; saves itself shortly after typing stops. */
-function Title({ pad, editable }) {
+/**
+ * Owner's title field; saves itself shortly after typing stops. `typed` always holds what's in
+ * the box, so a copy made right after typing gets the new title, not the last one saved.
+ */
+function Title({ pad, editable, typed }) {
   const [value, setValue] = useState(pad.title);
   const sent = useRef(pad.title);
   const latest = useRef(value);
   latest.current = value;
+  if (editable) typed.current = value;
   const save = useRef(() => {
     const title = latest.current.trim();
     if (title === sent.current) return;
@@ -62,6 +66,7 @@ export function PadEditor({ pad, isNew, onBack }) {
   const phone = useMediaQuery(MOBILE);
   const owner = isOwner(pad, me);
   const editable = mayEdit(pad, me);
+  const typedTitle = useRef(pad.title); // see Title
   const [, refresh] = useReducer((n) => n + 1, 0);
   const [attempt, setAttempt] = useState(0);
   const [session, setSession] = useState(null);
@@ -127,9 +132,11 @@ export function PadEditor({ pad, isNew, onBack }) {
   /* --------------------------------------------------------- copies */
 
   const title = padTitle(pad);
+  /** The title as it is now: as typed for the owner, even if it hasn't been saved yet. */
+  const titleNow = () => (owner ? typedTitle.current.trim() : pad.title) || "";
   const text = () => session.text.toString().trim();
-  const textFile = () => new File([text()], `${fileName(title)}.txt`, { type: "text/plain" });
-  const picture = () => padPicture(session, sheet.current, title);
+  const textFile = () => new File([text()], `${fileName(titleNow() || title)}.txt`, { type: "text/plain" });
+  const picture = () => padPicture(session, sheet.current, titleNow() || title);
   const run = (label, fn) => async () => {
     if (session.isEmpty) return toast.info("This notepad is empty");
     setWorking(true);
@@ -149,7 +156,7 @@ export function PadEditor({ pad, isNew, onBack }) {
   const sendPicture = run("Couldn't create the picture", async () => toChat({ file: await picture() }));
   const sendText = run("Couldn't send the text", async () => {
     if (!text()) return toast.info("There's no text on this page", "Send it as a picture instead.");
-    toChat(text().length > MAX_BODY ? { file: textFile() } : { kind: "note", title: pad.title, body: text() });
+    toChat(text().length > MAX_BODY ? { file: textFile() } : { kind: "note", title: titleNow(), body: text() });
   });
   const keep = run("Couldn't save a copy", async () => {
     const source = {
@@ -162,7 +169,7 @@ export function PadEditor({ pad, isNew, onBack }) {
     };
     const body = text();
     const file = session.ink.size ? await picture() : body.length > MAX_BODY ? textFile() : null;
-    await useSaved.getState().saveCopy({ title: pad.title || (file ? title : ""), body: body.slice(0, MAX_BODY), file, source });
+    await useSaved.getState().saveCopy({ title: titleNow() || (file ? title : ""), body: body.slice(0, MAX_BODY), file, source });
   });
   const download = run("Couldn't create the picture", async () => {
     const file = await picture();
@@ -200,7 +207,7 @@ export function PadEditor({ pad, isNew, onBack }) {
         <button className="icon-btn" onClick={onBack} aria-label="All notepads" title="All notepads">
           <ArrowLeft size={19} />
         </button>
-        <Title key={owner ? pad._id : pad.title} pad={pad} editable={owner} />
+        <Title key={owner ? pad._id : pad.title} pad={pad} editable={owner} typed={typedTitle} />
         {here.length > 0 && (
           <ul className="pad-here" aria-label="Here now">
             {here.slice(0, 3).map((id) => (
