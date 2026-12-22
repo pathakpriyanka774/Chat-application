@@ -6,34 +6,6 @@ let pending = null;
 let generation = 0;
 
 /**
- * In the background (a hidden tab, or the Android app behind another app). The server
- * pushes to phones only while every session someone has open is in the background.
- */
-let away = typeof document !== "undefined" && document.visibilityState === "hidden";
-let known = false; // the server has heard it
-let opened = false; // what the last connection said as it opened
-const reasons = new Set();
-function tell() {
-  known = false;
-  const said = away;
-  if (socket?.connected) socket.emit("away", said, () => (known = said === away));
-}
-export function setAway(reason, on) {
-  if (on) reasons.add(reason);
-  else reasons.delete(reason);
-  const now = reasons.size > 0;
-  if (now === away) return;
-  away = now;
-  tell();
-}
-/** In the background, and the server knows it (so it pushes to this person's phones). */
-export const awayKnown = () => away && known;
-if (typeof document !== "undefined") {
-  if (document.visibilityState === "hidden") reasons.add("hidden");
-  document.addEventListener("visibilitychange", () => setAway("hidden", document.visibilityState === "hidden"));
-}
-
-/**
  * A short-lived ticket from the API, plus the address to connect to. When the app is
  * served from one host and the API from another (Vercel → Render), WebSockets can't go
  * through the proxy, so the socket connects to the API host directly with the ticket.
@@ -56,19 +28,16 @@ export function connectSocket() {
         // Each (re)connect asks for a fresh ticket; the first one is already in hand.
         auth: (cb) => {
           if (first) {
-            cb({ token: first, away: (opened = away) });
+            cb({ token: first });
             first = null;
             return;
           }
           getTicket().then(
-            (t) => cb({ token: t.token, away: (opened = away) }),
-            () => cb({ away: (opened = away) })
+            (t) => cb({ token: t.token }),
+            () => cb({})
           );
         },
       });
-      // A (re)connection says whether it's in the background as it opens.
-      socket.on("connect", () => (opened === away ? (known = true) : tell()));
-      socket.on("disconnect", () => (known = false));
       return socket;
     })
     .finally(() => {

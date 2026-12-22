@@ -22,17 +22,6 @@ export const padRoom = (id) => `pad:${id}`;
 export const isOnline = (userId) => (connections.get(String(userId)) || 0) > 0;
 export const onlineAmong = (userIds) => userIds.map(String).filter(isOnline);
 
-/**
- * Whether someone has ChitChat in front of them: a socket that isn't in the background
- * (a hidden browser tab, or the Android app behind another app). Others get a push.
- */
-export function isWatching(userId) {
-  const ids = io?.sockets.adapter.rooms.get(userRoom(String(userId)));
-  if (!ids) return false;
-  for (const id of ids) if (io.sockets.sockets.get(id)?.data.away === false) return true;
-  return false;
-}
-
 export function getIO() {
   if (!io) throw new Error("Socket.IO not initialised");
   return io;
@@ -152,12 +141,6 @@ async function onConnection(socket) {
   });
 
   padHandlers(socket);
-
-  socket.data.away = socket.handshake.auth?.away === true;
-  socket.on("away", (away, ack) => {
-    socket.data.away = away === true;
-    if (typeof ack === "function") ack(true);
-  });
 
   socket.on("read", async (payload, ack) => {
     const id = payload?.conversationId;

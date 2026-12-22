@@ -152,7 +152,7 @@ Hostinger's web and cloud plans don't accept WebSockets. Realtime falls back to 
 
 ### Push notifications (Android app)
 
-The Android app gets new messages and notifications through Firebase Cloud Messaging while it's closed or in the background. The server sends them only to people who have no ChitChat in front of them: no open session, or only sessions in the background (a hidden browser tab, or the app behind another app). Muted chats and thread replies don't push, as in the app itself.
+The Android app gets new messages and notifications through Firebase Cloud Messaging while it's closed or in the background. Every registered phone is pushed; while ChitChat is on screen, Android doesn't show the push and the app shows its own banner instead. Muted chats and thread replies don't push, as in the app itself.
 
 1. In the [Firebase console](https://console.firebase.google.com), open the project that holds the Android app (package `com.prooptivise.chitchat`).
 2. Go to *Project settings*, then *Service accounts*, and select *Generate new private key*. A JSON file downloads.
@@ -160,7 +160,13 @@ The Android app gets new messages and notifications through Firebase Cloud Messa
    - the file's contents on one line
    - base64 of the file: `base64 -w0 key.json`. This is the easiest to paste into a hosting panel.
    - the path to the file on the server
-4. Restart the server. Its log says `[push] on, through Firebase project …`, or why it's off.
+4. Restart the server, then open `https://<your API>/api/health`. It shows `"push":{"on":true,"project":"…"}` when push works, or `"on":false` with the reason. At startup the server makes a trial send (nothing is delivered) to check the key with Google.
+
+If push is on but a phone gets nothing while the app is closed:
+
+- The phone needs app version 1.4.8 or newer, *Phone notifications* on in Settings, and notifications allowed for ChitChat in Android's settings.
+- Many phones (Xiaomi, Redmi, POCO, Oppo, Vivo, Realme, OnePlus, Samsung with battery saving) block notifications for apps closed from the recent-apps list until they're allowed to run in the background. In Android Settings, Apps, ChitChat: turn on *Autostart* if it's there, and set *Battery* to *No restrictions* (or *Unrestricted*). WhatsApp and Instagram usually have this already.
+- A phone without Google Play services can't get push notifications.
 
 The key lets anyone send notifications as your app: keep it out of git and out of the client. Without it everything else works, and the app notifies only while it's running, as before.
 

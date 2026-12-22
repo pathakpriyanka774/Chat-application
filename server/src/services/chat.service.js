@@ -187,7 +187,7 @@ function pushPreview(m) {
   return { video: "Video", voice: "Voice message", audio: "Audio" }[a.kind] || "File";
 }
 
-/** Everyone in the chat who hasn't muted it, unless they're looking at ChitChat already. */
+/** Everyone in the chat who hasn't muted it. On a phone with ChitChat on screen, Android doesn't show it. */
 function pushNewMessage(conv, m) {
   const sender = String(m.sender?._id ?? m.sender);
   const to = conv.participants.filter((p) => uidOf(p) !== sender && !p.muted).map(uidOf);

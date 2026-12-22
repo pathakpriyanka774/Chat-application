@@ -1,54 +1,83 @@
 /**
  * Push notifications to the Android app through Firebase Cloud Messaging.
  *
- * Only people with no ChitChat in front of them are pushed: no socket at all, or only
- * sockets that said they're in the background. Off until FIREBASE_SERVICE_ACCOUNT is set.
+ * Every phone is pushed, as other chat apps do: Android shows the notification only while
+ * ChitChat isn't on screen (on screen, the app gets it quietly and shows its own banner).
+ * Off until FIREBASE_SERVICE_ACCOUNT is set; /api/health says whether it works.
  */
 import fs from "node:fs";
 import { env } from "../config/env.js";
 import { PushToken } from "../models/PushToken.js";
-import { isWatching } from "../socket/index.js";
 
 const KEEP = 10; // phones per person
 const STALE = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
+// What Firebase says about a made-up address once it has accepted the key.
+const KEY_WORKS = new Set([...STALE, "messaging/invalid-argument"]);
+const GET_KEY = "Use the JSON file from the Firebase console: Project settings, Service accounts, Generate new private key.";
 
 /** (messages) => [{ success, error? }] in the same order. */
 let transport;
 let starting;
+let status = { on: false, problem: "FIREBASE_SERVICE_ACCOUNT isn't set on the server." };
 
 function readServiceAccount(raw) {
-  const text = raw.trim().startsWith("{")
-    ? raw
-    : fs.existsSync(raw.trim())
-      ? fs.readFileSync(raw.trim(), "utf8")
-      : Buffer.from(raw, "base64").toString("utf8");
+  const value = raw.trim();
+  const text = value.startsWith("{") ? value : fs.existsSync(value) ? fs.readFileSync(value, "utf8") : Buffer.from(value, "base64").toString("utf8");
   const account = JSON.parse(text);
   // Hosting panels often store the key's line breaks as the two characters \n.
   if (typeof account.private_key === "string") account.private_key = account.private_key.replace(/\\n/g, "\n");
-  if (!account.project_id || !account.client_email || !account.private_key) throw new Error("it isn't a service account key");
+  if (!account.project_id || !account.client_email || !account.private_key) throw new Error("not a service account key");
   return account;
 }
 
-async function start() {
-  if (!env.firebaseServiceAccount) return;
-  try {
-    const account = readServiceAccount(env.firebaseServiceAccount);
-    const { cert, getApps, initializeApp } = await import("firebase-admin/app");
-    const { getMessaging } = await import("firebase-admin/messaging");
-    const app = getApps().find((a) => a.name === "chitchat") || initializeApp({ credential: cert(account) }, "chitchat");
-    const messaging = getMessaging(app);
-    transport = async (messages) => {
-      const out = [];
-      for (let i = 0; i < messages.length; i += 500) out.push(...(await messaging.sendEach(messages.slice(i, i + 500))).responses);
-      return out;
-    };
-    console.log(`[push] on, through Firebase project ${account.project_id}`);
-  } catch (err) {
-    console.error(`[push] off: FIREBASE_SERVICE_ACCOUNT can't be used (${err.message})`);
-  }
+function off(problem) {
+  status = { on: false, problem };
+  console.error(`[push] off: ${problem}`);
 }
 
-const ready = () => (starting ??= start());
+async function start() {
+  if (!env.firebaseServiceAccount) return console.log("[push] off: FIREBASE_SERVICE_ACCOUNT isn't set");
+  let account;
+  try {
+    account = readServiceAccount(env.firebaseServiceAccount);
+  } catch {
+    // Never the parser's message: it quotes part of the value, which is a secret.
+    return off(`FIREBASE_SERVICE_ACCOUNT isn't a service account key (an API key or server key won't do). ${GET_KEY}`);
+  }
+  let admin;
+  try {
+    admin = { ...(await import("firebase-admin/app")), ...(await import("firebase-admin/messaging")) };
+  } catch {
+    return off("The firebase-admin package isn't installed. Run npm install in the server folder, then restart.");
+  }
+  let messaging;
+  try {
+    const app = admin.getApps().find((a) => a.name === "chitchat") || admin.initializeApp({ credential: admin.cert(account) }, "chitchat");
+    messaging = admin.getMessaging(app);
+  } catch {
+    return off(`Firebase didn't accept the key in FIREBASE_SERVICE_ACCOUNT. ${GET_KEY}`);
+  }
+  transport = async (messages) => {
+    const out = [];
+    for (let i = 0; i < messages.length; i += 500) out.push(...(await messaging.sendEach(messages.slice(i, i + 500))).responses);
+    return out;
+  };
+  status = { on: true, project: account.project_id };
+
+  // Prove the key works: a trial send (nothing is delivered) to an address that doesn't exist.
+  try {
+    await messaging.send({ token: "chitchat-key-check", notification: { title: "check" } }, true);
+  } catch (err) {
+    if (!KEY_WORKS.has(err.code)) {
+      // Still tries each time (it may have been the network), but says it isn't working.
+      status = { on: false, project: account.project_id, problem: `Firebase refused to send: ${err.code || "error"}. ${String(err.message).slice(0, 300)}` };
+      return console.error(`[push] Firebase project ${account.project_id} refuses to send: ${err.code} ${err.message}`);
+    }
+  }
+  console.log(`[push] on, through Firebase project ${account.project_id}`);
+}
+
+const ready = () => (starting ??= start().catch((err) => off(`Couldn't start: ${err.code || err.name}`)));
 
 /** Whether phones will be pushed, so the app knows to leave notifications to the push. */
 export async function pushEnabled() {
@@ -56,10 +85,17 @@ export async function pushEnabled() {
   return Boolean(transport);
 }
 
+/** For /api/health: on or off, and what's wrong if anything. No secrets. */
+export async function pushStatus() {
+  await ready();
+  return status;
+}
+
 /** For tests: deliver somewhere else instead of Firebase (null turns push off). */
 export function useTransport(fn) {
   starting = Promise.resolve();
   transport = fn;
+  status = fn ? { on: true, project: "test" } : { on: false, problem: "off for this test" };
 }
 
 export async function savePushToken(userId, token, sound = true) {
@@ -74,14 +110,14 @@ export function dropPushToken(token, userId) {
 }
 
 /**
- * Push to whichever of these people aren't looking at ChitChat right now.
+ * Push to these people's phones.
  * note: { title, body?, tag, data? }, or (userId) => that (or null to skip them).
  */
 export async function pushTo(userIds, note) {
   if (!(await pushEnabled())) return 0;
-  const away = [...new Set(userIds.map(String))].filter((u) => !isWatching(u));
-  if (!away.length) return 0;
-  const tokens = await PushToken.find({ user: { $in: away } }).lean();
+  const people = [...new Set(userIds.map(String))];
+  if (!people.length) return 0;
+  const tokens = await PushToken.find({ user: { $in: people } }).lean();
   if (!tokens.length) return 0;
 
   const notes = new Map();
@@ -96,7 +132,7 @@ export async function pushTo(userIds, note) {
       notification: { title, ...(body && { body }) },
       data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
       android: {
-        priority: "high",
+        priority: "high", // delivered at once, even while the phone sleeps
         ttl: 24 * 3600 * 1000, // a day late is too late
         collapseKey: tag,
         // One per chat: a newer message replaces the one before it.
@@ -109,7 +145,7 @@ export async function pushTo(userIds, note) {
   const stale = list.filter((_, i) => !results[i]?.success && STALE.has(results[i]?.error?.code)).map((t) => t._id);
   if (stale.length) await PushToken.deleteMany({ _id: { $in: stale } });
   const failed = results.filter((r) => !r?.success && !STALE.has(r?.error?.code));
-  if (failed.length) console.error(`[push] ${failed.length} not sent:`, failed[0]?.error?.code || failed[0]?.error?.message);
+  if (failed.length) console.error(`[push] ${failed.length} not sent:`, failed[0]?.error?.code, failed[0]?.error?.message);
   return results.filter((r) => r?.success).length;
 }
 

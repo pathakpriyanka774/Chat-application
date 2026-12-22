@@ -1310,33 +1310,17 @@ describe("push notifications", () => {
     assert.equal((await push).notification.body, "2 new messages");
   });
 
-  test("nothing is pushed while they have ChitChat in front of them; in the background it is", async () => {
+  test("the phone is pushed even while they're online (Android hides it while the app is on screen)", async () => {
     const s = quinn.socket();
     await connected(s);
-    let push = nextPush(600);
+    const push = nextPush();
     await pia.send(chat, "seen live");
-    assert.equal(await push, null);
-
-    assert.equal(await s.emitWithAck("away", true), true);
-    push = nextPush();
-    await pia.send(chat, "while away");
     assert.ok(await push);
-
-    await s.emitWithAck("away", false);
-    push = nextPush(600);
-    await pia.send(chat, "back again");
-    assert.equal(await push, null);
     s.close();
   });
 
-  test("a socket that opens in the background counts as away", async () => {
-    const s = ioClient(baseUrl, { extraHeaders: { cookie: quinn.cookie }, transports: ["websocket"], forceNew: true, auth: { away: true } });
-    sockets.push(s);
-    await connected(s);
-    const push = nextPush();
-    await pia.send(chat, "phone in pocket");
-    assert.ok(await push);
-    s.close();
+  test("the health check says whether push works", async () => {
+    assert.deepEqual((await client().get("/api/health")).body, { ok: true, push: { on: true, project: "test" } });
   });
 
   test("muted chats, thread replies and their own messages don't push", async () => {
