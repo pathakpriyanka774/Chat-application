@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { messagePreview } from "../lib/preview";
-import { openConversation, openMessage } from "../lib/e2ee";
+import { openConversation, openMessage, openMomentComment } from "../lib/e2ee";
 import { connectSocket } from "../lib/socket";
 import { playSound } from "../lib/sound";
 import { useAuth } from "../store/auth";
@@ -178,6 +178,23 @@ export function useRealtime() {
       "moment:new": (m) => useMoments.getState().receive(m),
       "moment:removed": ({ momentId }) => useMoments.getState().drop(momentId),
       "moment:seen": (e) => useMoments.getState().seenBy(e),
+      "moment:comment": (e) => {
+        const moments = useMoments.getState();
+        moments.receiveComment(e);
+        const v = moments.viewer;
+        if (v?.panel === "comments" && v.startId === e.momentId) return; // already on screen
+        const m = moments.byId[e.momentId];
+        const me = useAuth.getState().user?._id;
+        (m ? openMomentComment(m, e.comment).catch(() => null) : Promise.resolve(null)).then((text) =>
+          toast.message({
+            title: `${e.comment.user.displayName} commented on your moment`,
+            body: text || undefined,
+            user: e.comment.user,
+            duration: 7000,
+            onClick: () => useMoments.getState().open([me], me, e.momentId, "comments"),
+          })
+        );
+      },
       "notification:removed": ({ _id }) => useNotifications.getState().removed(_id),
       "notifications:seen": () => useNotifications.getState().seenAll(),
       "notifications:changed": () => useNotifications.getState().load().catch(() => {}),

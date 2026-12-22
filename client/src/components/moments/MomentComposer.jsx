@@ -1,16 +1,14 @@
-import { ImagePlus, Type, X } from "lucide-react";
+import { ImagePlus, SendHorizontal, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api } from "../../lib/api";
-import { orgIdOf, useSide } from "../../lib/access";
+import { useSide } from "../../lib/access";
 import { formatBytes, plural } from "../../lib/format";
-import { useAuth } from "../../store/auth";
 import { MAX_BYTES, MAX_VIDEO_SEC, useMoments } from "../../store/moments";
 import { toast } from "../../store/toast";
 import { BACKGROUNDS, MAX_CAPTION, MAX_TEXT, textSize } from "./backgrounds";
 
 export function MomentComposer() {
   const composing = useMoments((s) => s.composing);
-  return composing ? <Composer /> : null;
+  return composing ? <Composer start={composing} /> : null;
 }
 
 const videoLength = (url) =>
@@ -22,9 +20,8 @@ const videoLength = (url) =>
     v.src = url;
   });
 
-/** Words on a colour, or a photo or video with a caption, for a day. */
-function Composer() {
-  const user = useAuth((s) => s.user);
+/** Words on a colour, or a photo or video with a caption. Tools at the top, one round send button. */
+function Composer({ start }) {
   const side = useSide();
   const dialog = useRef(null);
   const input = useRef(null);
@@ -34,18 +31,14 @@ function Composer() {
   const [bg, setBg] = useState(() => Math.floor(Math.random() * BACKGROUNDS.length));
   const [media, setMedia] = useState(null); // { file, url, kind }
   const [caption, setCaption] = useState("");
-  const [audience, setAudience] = useState(null); // how many will see it; -1 unknown
   const [progress, setProgress] = useState(null); // null, or 0..1 while sharing
   const busy = progress !== null;
 
   useEffect(() => {
     dialog.current.showModal();
-    api(`/moments/audience?side=${side}`).then(
-      (r) => setAudience(r.users.length),
-      () => setAudience(-1),
-    );
+    if (start === "media") input.current.click(); // still part of the tap that opened it
     return () => abort.current?.abort();
-  }, [side]);
+  }, []);
   useEffect(() => () => media && URL.revokeObjectURL(media.url), [media]);
 
   const close = () => useMoments.getState().compose(false);
@@ -72,7 +65,7 @@ function Composer() {
     abort.current = new AbortController();
     setProgress(0);
     try {
-      const { audience: n } = await useMoments.getState().share({
+      const { audience } = await useMoments.getState().share({
         side,
         kind: mode === "text" ? "text" : media.kind,
         file: media?.file,
@@ -82,7 +75,7 @@ function Composer() {
         onProgress: (p) => setProgress(p * 0.95),
         signal: abort.current.signal,
       });
-      toast.success("Moment shared", n ? `${plural(n, "person", "people")} can see it for 24 hours.` : "Only you can see it until you chat with someone.");
+      toast.success("Moment shared", audience ? `${plural(audience, "person", "people")} can see it.` : "Only you can see it until you chat with someone.");
       close();
     } catch (err) {
       setProgress(null);
@@ -90,38 +83,61 @@ function Composer() {
     }
   }
 
-  const where = side === "org" && orgIdOf(user) ? ` in ${user.organization.name}` : "";
-  const hint =
-    audience === null
-      ? "Checking who'll see it…"
-      : audience === 0
-        ? "No one will see it yet: moments go to the people you've chatted with."
-        : audience > 0
-          ? `Shown for 24 hours to the ${plural(audience, "person", "people")} you chat with${where}, then deleted.`
-          : "Shown for 24 hours to the people you chat with, then deleted.";
+  const send = (
+    <button
+      className={`mc-send ${busy ? "is-busy" : ""}`}
+      onClick={share}
+      disabled={!canShare}
+      aria-label={busy ? `Sharing, ${Math.round(progress * 100)}%` : "Share moment"}
+      title="Share moment"
+      style={busy ? { "--p": progress } : undefined}
+    >
+      <SendHorizontal size={22} />
+    </button>
+  );
 
   return (
     <dialog
       ref={dialog}
       className="moment-composer"
-      aria-label="Share a moment"
+      aria-label="New moment"
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        // The file input's "cancel" (picker dismissed) bubbles up here too: that's not a close.
+        if (e.target === dialog.current) close();
       }}
       onClick={(e) => e.target === dialog.current && !busy && close()}
     >
       <div className={`mc-stage ${mode === "text" ? "is-text" : ""}`} style={mode === "text" ? { background: BACKGROUNDS[bg].css } : undefined}>
         <div className="mc-head">
-          <button className="mv-btn" onClick={close} aria-label="Close">
-            <X size={22} />
+          <button className="mc-tool" onClick={close} aria-label="Close">
+            <X size={20} />
           </button>
-          <strong>New moment</strong>
-          {mode === "media" && media && (
-            <button className="mc-replace" onClick={() => input.current.click()} disabled={busy}>
-              Replace
+          <span className="mc-tools">
+            {mode === "text" ? (
+              <button
+                className="mc-tool mc-colour"
+                onClick={() => setBg((b) => (b + 1) % BACKGROUNDS.length)}
+                aria-label={`Background: ${BACKGROUNDS[bg].name}. Change`}
+                title="Change colour"
+                style={{ "--next": BACKGROUNDS[(bg + 1) % BACKGROUNDS.length].css }}
+                disabled={busy}
+              />
+            ) : (
+              <button className="mc-tool" onClick={() => setMode("text")} aria-label="Write instead" title="Write instead" disabled={busy}>
+                <Type size={19} />
+              </button>
+            )}
+            <button
+              className="mc-tool"
+              onClick={() => input.current.click()}
+              aria-label={media ? "Choose another photo or video" : "Photo or video"}
+              title="Photo or video"
+              disabled={busy}
+            >
+              <ImagePlus size={19} />
             </button>
-          )}
+          </span>
         </div>
 
         {mode === "text" ? (
@@ -131,63 +147,31 @@ function Composer() {
               value={text}
               onChange={(e) => setText(e.target.value.slice(0, MAX_TEXT))}
               onKeyDown={(e) => e.key === "Enter" && (e.ctrlKey || e.metaKey) && share()}
-              placeholder="Say something"
+              placeholder="Type a moment"
               aria-label="Your moment"
               style={{ fontSize: textSize(text) }}
-              autoFocus
+              autoFocus={start !== "media"}
               disabled={busy}
             />
-            <div className="mc-swatches" role="radiogroup" aria-label="Background">
-              {BACKGROUNDS.map((b, i) => (
-                <button
-                  key={b.name}
-                  role="radio"
-                  aria-checked={bg === i}
-                  aria-label={b.name}
-                  title={b.name}
-                  style={{ background: b.css }}
-                  onClick={() => setBg(i)}
-                  disabled={busy}
-                />
-              ))}
-            </div>
-          </>
-        ) : media ? (
-          <>
-            <div className="mc-media">{media.kind === "image" ? <img src={media.url} alt="" /> : <video src={media.url} autoPlay muted loop playsInline />}</div>
-            <input
-              className="mc-caption"
-              value={caption}
-              onChange={(e) => setCaption(e.target.value.slice(0, MAX_CAPTION))}
-              onKeyDown={(e) => e.key === "Enter" && share()}
-              placeholder="Add a caption"
-              aria-label="Caption"
-              disabled={busy}
-            />
+            <div className="mc-foot">{send}</div>
           </>
         ) : (
-          <button className="mc-pick" onClick={() => input.current.click()}>
-            <ImagePlus size={34} />
-            <strong>Choose a photo or video</strong>
-            <span>Videos up to {MAX_VIDEO_SEC} seconds</span>
-          </button>
+          <>
+            <div className="mc-media">{media.kind === "image" ? <img src={media.url} alt="" /> : <video src={media.url} autoPlay muted loop playsInline />}</div>
+            <div className="mc-foot">
+              <input
+                className="mc-caption"
+                value={caption}
+                onChange={(e) => setCaption(e.target.value.slice(0, MAX_CAPTION))}
+                onKeyDown={(e) => e.key === "Enter" && share()}
+                placeholder="Add a caption"
+                aria-label="Caption"
+                disabled={busy}
+              />
+              {send}
+            </div>
+          </>
         )}
-        {busy && <span className="mc-progress" style={{ "--p": progress }} aria-hidden="true" />}
-      </div>
-
-      <div className="mc-bar">
-        <div className="segmented" role="tablist" aria-label="Kind of moment">
-          <button role="tab" aria-selected={mode === "text"} onClick={() => setMode("text")} disabled={busy}>
-            <Type size={16} /> Text
-          </button>
-          <button role="tab" aria-selected={mode === "media"} onClick={() => (media ? setMode("media") : input.current.click())} disabled={busy}>
-            <ImagePlus size={16} /> {media ? "Photo or video" : "Add photo or video"}
-          </button>
-        </div>
-        <p className="mc-hint">{hint}</p>
-        <button className="btn btn-primary" onClick={share} disabled={!canShare}>
-          {busy ? `Sharing ${Math.round(progress * 100)}%` : "Share moment"}
-        </button>
       </div>
       <input
         ref={input}
@@ -198,6 +182,8 @@ function Composer() {
           pick(e.target.files[0]);
           e.target.value = "";
         }}
+        // Opened straight to the picker and nothing picked: they didn't want a moment after all.
+        onCancel={() => start === "media" && !media && close()}
       />
     </dialog>
   );

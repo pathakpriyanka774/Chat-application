@@ -1,8 +1,8 @@
-import { ChevronLeft, ChevronRight, Eye, ImageOff, MessageCircle, Pause, Play, Trash2, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, Heart, ImageOff, MessageCircle, Pause, Play, SendHorizontal, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useFileUrl } from "../../hooks/useFileUrl";
-import { fileUrl, momentFile, openMoment } from "../../lib/e2ee";
+import { fileUrl, momentFile, openMoment, openMomentComment } from "../../lib/e2ee";
 import { formatRelative, plural } from "../../lib/format";
 import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
@@ -29,14 +29,9 @@ function startOf(ownerId, startId) {
   };
 }
 
-function hoursLeft(m) {
-  const h = Math.max(1, Math.ceil((new Date(m.expiresAt) - Date.now()) / 3_600_000));
-  return `${h} h left`;
-}
-
 export function MomentViewer() {
   const viewer = useMoments((s) => s.viewer);
-  return viewer ? <Viewer viewer={viewer} /> : null;
+  return viewer ? <Viewer key={`${viewer.ownerId}:${viewer.startId}:${viewer.panel}`} viewer={viewer} /> : null;
 }
 
 /** Full screen, one person's moments at a time, then on to the next person's. */
@@ -55,7 +50,8 @@ function Viewer({ viewer }) {
   const [held, setHeld] = useState(false);
   const [stopped, setStopped] = useState(false); // the pause button
   const [hidden, setHidden] = useState(document.hidden);
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState(viewer.panel || false); // false, "views" or "comments"
+  const [typing, setTyping] = useState(false); // writing a comment
   const [asking, setAsking] = useState(false);
   const [muted, setMuted] = useState(false);
 
@@ -64,7 +60,7 @@ function Viewer({ viewer }) {
   const current = items[index] ?? null;
   const owner = current?.owner ?? items[0]?.owner;
   const mine = owner?._id === me;
-  const paused = held || stopped || hidden || sheet || asking;
+  const paused = held || stopped || hidden || Boolean(sheet) || asking || typing;
   const lastIndex = useRef(0);
   if (index >= 0) lastIndex.current = index;
 
@@ -179,7 +175,7 @@ function Viewer({ viewer }) {
     dialog.current?.style.setProperty("--pull", "0");
   };
   const down = (e) => {
-    if (e.button !== 0 || e.target.closest("button, a, input, .mv-sheet")) return;
+    if (e.button !== 0 || e.target.closest("button, a, input, .mv-sheet, .mv-comment")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = {
       id: e.pointerId,
@@ -249,7 +245,7 @@ function Viewer({ viewer }) {
     <>
       <dialog
         ref={dialog}
-        className={`moment-viewer ${held ? "is-held" : ""}`}
+        className={`moment-viewer ${held ? "is-held" : ""} ${typing ? "is-writing" : ""}`}
         aria-label={owner ? `${mine ? "Your" : `${owner.displayName}'s`} moments` : "Moments"}
         onCancel={(e) => {
           if (e.target !== dialog.current) return; // a dialog over this one
@@ -311,19 +307,20 @@ function Viewer({ viewer }) {
 
               <div className="mv-foot">
                 {mine ? (
-                  <button className="mv-pill" onClick={() => setSheet(true)}>
-                    <Eye size={17} />
-                    {plural(current.viewCount ?? 0, "view")}
-                    <span className="mv-left">{hoursLeft(current)}</span>
-                  </button>
+                  <span className="mv-stats">
+                    <button className="mv-stat" onClick={() => setSheet("views")} aria-label={`${plural(current.viewCount ?? 0, "view")}. Show who`}>
+                      <Eye size={17} /> {current.viewCount ?? 0}
+                    </button>
+                    <button className="mv-stat" onClick={() => setSheet("comments")} aria-label={`${plural(current.commentCount ?? 0, "comment")}. Show them`}>
+                      <MessageCircle size={17} /> {current.commentCount ?? 0}
+                    </button>
+                  </span>
                 ) : (
-                  <button className="mv-pill" onClick={message}>
-                    <MessageCircle size={17} /> Message {first(owner)}
-                  </button>
+                  <CommentBar key={current._id} m={current} owner={owner} onActive={setTyping} onMessage={message} />
                 )}
               </div>
 
-              {sheet && <ViewsSheet moment={current} onClose={() => setSheet(false)} />}
+              {sheet && mine && <ActivitySheet moment={current} tab={sheet} onTab={setSheet} onClose={() => setSheet(false)} />}
             </div>
             <button className="mv-step next" onClick={next} aria-label="Next moment">
               <ChevronRight size={22} />
@@ -416,45 +413,156 @@ function MomentContent({ m, video, muted, onReady, onEnded }) {
   );
 }
 
-/** Who saw my moment, latest first; it grows while open. */
-function ViewsSheet({ moment, onClose }) {
+const QUICK = ["❤️", "😂", "😮", "😢", "👏", "🔥"];
+
+/** Say something to the moment's owner: words, a quick emoji or a heart. Only they see it. */
+function CommentBar({ m, owner, onActive, onMessage }) {
+  const [text, setText] = useState("");
+  const [focused, setFocused] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const field = useRef(null);
+  const active = focused || text.length > 0;
+  useEffect(() => {
+    onActive(active);
+    return () => onActive(false);
+  }, [active, onActive]);
+
+  async function send(words) {
+    const t = words.trim();
+    if (!t || sending) return;
+    setSending(true);
+    try {
+      await useMoments.getState().comment(m, t);
+      setText("");
+      setSent(true);
+      field.current?.blur();
+      setTimeout(() => setSent(false), 1800);
+    } catch (err) {
+      toast.error("Couldn't send the comment", err.message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const keep = (e) => e.preventDefault(); // tapping these keeps the keyboard open
+  return (
+    <div className={`mv-comment ${sent ? "is-sent" : ""}`}>
+      {focused && (
+        <div className="mv-quick" role="group" aria-label="Quick reactions">
+          {QUICK.map((q) => (
+            <button key={q} onMouseDown={keep} onClick={() => send(q)} disabled={sending}>
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mv-comment-row">
+        <input
+          ref={field}
+          className="mv-input"
+          value={text}
+          maxLength={500}
+          onChange={(e) => setText(e.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setTimeout(() => setFocused(false), 150)}
+          onKeyDown={(e) => e.key === "Enter" && send(text)}
+          placeholder={sent ? `Sent to ${first(owner)}` : `Comment to ${first(owner)}…`}
+          aria-label={`Comment to ${owner.displayName}`}
+          enterKeyHint="send"
+        />
+        {text.trim() ? (
+          <button className="mv-round is-send" onMouseDown={keep} onClick={() => send(text)} disabled={sending} aria-label="Send comment">
+            <SendHorizontal size={19} />
+          </button>
+        ) : (
+          <>
+            <button className="mv-round is-heart" onClick={() => send("❤️")} disabled={sending} aria-label="Send a heart" title="Send a heart">
+              <Heart size={20} />
+            </button>
+            <button className="mv-round" onClick={onMessage} aria-label={`Message ${owner.displayName}`} title={`Message ${first(owner)}`}>
+              <MessageCircle size={19} />
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Who saw my moment and what they said, latest first; both grow while open. */
+function ActivitySheet({ moment, tab, onTab, onClose }) {
   const views = useMoments((s) => s.views[moment._id]);
+  const comments = useMoments((s) => s.comments[moment._id]);
   const [error, setError] = useState(null);
   useEffect(() => {
-    useMoments
-      .getState()
-      .loadViews(moment._id)
-      .catch((err) => setError(err.message));
-  }, [moment._id]);
+    setError(null);
+    const load = tab === "views" ? useMoments.getState().loadViews : useMoments.getState().loadComments;
+    load(moment._id).catch((err) => setError(err.message));
+  }, [moment._id, tab]);
+  const list = tab === "views" ? views : comments;
   return (
-    <div className="mv-sheet" role="region" aria-label="Who saw it">
+    <div className="mv-sheet" role="region" aria-label="Views and comments">
       <div className="mv-sheet-head">
-        <strong>
-          <Eye size={17} /> {plural(moment.viewCount ?? views?.length ?? 0, "view")}
-        </strong>
+        <div className="mv-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === "views"} onClick={() => onTab("views")}>
+            <Eye size={16} /> {plural(moment.viewCount ?? 0, "view")}
+          </button>
+          <button role="tab" aria-selected={tab === "comments"} onClick={() => onTab("comments")}>
+            <MessageCircle size={16} /> {plural(moment.commentCount ?? 0, "comment")}
+          </button>
+        </div>
         <button className="icon-btn" onClick={onClose} aria-label="Close the list">
           <X size={19} />
         </button>
       </div>
       {error ? (
         <p className="mv-sheet-note">{error}</p>
-      ) : !views ? (
+      ) : !list ? (
         <p className="mv-sheet-note">Loading…</p>
-      ) : !views.length ? (
-        <p className="mv-sheet-note">No one has seen it yet. The people you chat with see it in their Moments row.</p>
+      ) : !list.length ? (
+        <p className="mv-sheet-note">{tab === "views" ? "No one has seen it yet." : "No comments yet. Only you see what people say here."}</p>
       ) : (
         <ul>
-          {views.map((v) => (
-            <li key={v.user._id}>
-              <UserAvatar user={v.user} size={38} />
-              <span>
-                <strong>{v.user.displayName}</strong>
-                <time dateTime={v.at}>{formatRelative(v.at)}</time>
-              </span>
-            </li>
-          ))}
+          {tab === "views"
+            ? list.map((v) => (
+                <li key={v.user._id}>
+                  <UserAvatar user={v.user} size={38} />
+                  <span>
+                    <strong>{v.user.displayName}</strong>
+                    <time dateTime={v.at}>{formatRelative(v.at)}</time>
+                  </span>
+                </li>
+              ))
+            : list.map((c) => <CommentItem key={c._id} m={moment} c={c} />)}
         </ul>
       )}
     </div>
+  );
+}
+
+function CommentItem({ m, c }) {
+  const [text, setText] = useState(null);
+  useEffect(() => {
+    let live = true;
+    openMomentComment(m, c).then(
+      (t) => live && setText(t),
+      () => live && setText(false),
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c._id]);
+  return (
+    <li className="mv-said">
+      <UserAvatar user={c.user} size={38} />
+      <span>
+        <strong>
+          {c.user.displayName} <time dateTime={c.at}>{formatRelative(c.at)}</time>
+        </strong>
+        <q className={text === false ? "is-broken" : ""}>{text === null ? "…" : text === false ? "This comment can't be opened" : text}</q>
+      </span>
+    </li>
   );
 }

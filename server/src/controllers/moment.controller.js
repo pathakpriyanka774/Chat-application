@@ -4,6 +4,7 @@ import { Moment, MOMENT_TTL_MS } from "../models/Moment.js";
 import { PUBLIC_USER_FIELDS, toPublicUser, User } from "../models/User.js";
 import { sideOf, SIDES } from "../services/access.js";
 import { removeUnusedFiles } from "../services/files.js";
+import { pushLater } from "../services/push.js";
 import { listMoments, momentAudience, toMomentDTO } from "../services/moments.js";
 import { filesExist } from "../services/storage.js";
 import { emitToUser } from "../socket/index.js";
@@ -18,6 +19,8 @@ const keyEntry = z.object({ recipient: objectId, epk: b64url(64), iv: b64url(32)
 const side = z.enum(SIDES).optional();
 
 export const listSchema = z.object({ side });
+export const commentSchema = z.object({ e2ee: e2eeSchema.extend({ ct: b64url(4000) }) });
+const MAX_COMMENTS = 500; // on one moment
 export const createSchema = z
   .object({
     side,
@@ -92,6 +95,43 @@ export async function seen(req, res) {
     throw notFound("Moment not found");
   }
   res.status(204).end();
+}
+
+/** POST /moments/:id/comments — say something to its owner. Only they (and I) ever get it. */
+export async function comment(req, res) {
+  const id = req.params.id;
+  const me = req.userId;
+  if (!isObjectId(id)) throw notFound("Moment not found");
+  const at = now();
+  const entry = { user: me, e2ee: req.body.e2ee, at };
+  const m = await Moment.findOneAndUpdate(
+    { _id: id, "keys.user": me, owner: { $ne: me }, expiresAt: { $gt: at }, commentCount: { $lt: MAX_COMMENTS } },
+    { $push: { comments: entry }, $inc: { commentCount: 1 } },
+    { projection: { owner: 1, commentCount: 1, comments: { $slice: -1 } }, returnDocument: "after" }
+  ).lean();
+  if (!m) {
+    const found = await Moment.findOne({ _id: id, "keys.user": me, expiresAt: { $gt: at } }, { owner: 1 }).lean();
+    if (!found) throw notFound("Moment not found");
+    throw badRequest(String(found.owner) === String(me) ? "You can't comment on your own moment" : "This moment can't take more comments");
+  }
+  const user = toPublicUser(await User.findById(me, PUBLIC_USER_FIELDS).lean());
+  const dto = { _id: String(m.comments[0]._id), user, e2ee: entry.e2ee, at };
+  emitToUser(String(m.owner), "moment:comment", { momentId: id, comment: dto, commentCount: m.commentCount });
+  // The words stay encrypted: the phone only says who.
+  pushLater([m.owner], { title: `${user.displayName} commented on your moment`, tag: `moment:${id}`, data: { open: "moments", momentId: id } });
+  res.status(201).json({ comment: dto });
+}
+
+/** GET /moments/:id/comments — what people said about my moment, latest first. Only for its owner. */
+export async function comments(req, res) {
+  const id = req.params.id;
+  if (!isObjectId(id)) throw notFound("Moment not found");
+  const m = await Moment.findOne({ _id: id, owner: req.userId, expiresAt: { $gt: now() } }, { comments: 1 })
+    .populate({ path: "comments.user", select: PUBLIC_USER_FIELDS })
+    .lean();
+  if (!m) throw notFound("Moment not found");
+  const list = m.comments.filter((c) => c.user?._id).sort((a, b) => b.at - a.at);
+  res.json({ comments: list.map((c) => ({ _id: String(c._id), user: toPublicUser(c.user), e2ee: c.e2ee, at: c.at })) });
 }
 
 /** GET /moments/:id/views — who has seen my moment, latest first. Only for its owner. */

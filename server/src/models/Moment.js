@@ -34,6 +34,9 @@ const wrappedKey = new mongoose.Schema(
  * person who may see it (`keys`): the people the owner has a direct chat with on that side.
  * The server sees only who posted, who may see it, who has, and how big the file is.
  *
+ * Comments go to the owner only (like a reply), encrypted with the moment's key and signed
+ * by whoever wrote them. They live and die with the moment.
+ *
  * Gone after a day: lists ignore it once `expiresAt` passes, and services/moments.js deletes
  * it together with its file within minutes, and on every start. (Not a TTL index: MongoDB
  * would delete the moment without its file while the server sleeps, leaving the file behind.)
@@ -54,6 +57,17 @@ const momentSchema = new mongoose.Schema(
       type: [new mongoose.Schema({ user: { type: ObjectId, ref: "User", required: true }, at: { type: Date, default: Date.now } }, { _id: false })],
       default: [],
     },
+    comments: {
+      type: [
+        new mongoose.Schema({
+          user: { type: ObjectId, ref: "User", required: true },
+          e2ee: { type: envelope, required: true },
+          at: { type: Date, default: Date.now },
+        }),
+      ],
+      default: [],
+    },
+    commentCount: { type: Number, default: 0 },
     expiresAt: { type: Date, required: true },
   },
   { timestamps: true }

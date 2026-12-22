@@ -1,10 +1,12 @@
-import { Bookmark, BookUser, LogOut, MessagesSquare, Moon, Phone, Settings, Sun, Users } from "lucide-react";
+import { Bookmark, BookUser, CircleDashed, LogOut, MessagesSquare, Moon, Phone, Settings, Sun, Users } from "lucide-react";
 import { useNavigate, useParams } from "react-router";
 import { MOBILE, useMediaQuery } from "../hooks/useMediaQuery";
 import { onSide, useSide } from "../lib/access";
 import { useDragging, useDropTarget } from "../lib/drag";
 import { useAuth } from "../store/auth";
+import { ANDROID } from "../lib/platform";
 import { useChat } from "../store/chat";
+import { useMomentGroups } from "./moments/useMomentGroups";
 import { useSaved } from "../store/saved";
 import { useUI } from "../store/ui";
 import { UserAvatar } from "./common/Avatar";
@@ -14,9 +16,16 @@ const ITEMS = [
   { id: "contacts", label: "Contacts", icon: BookUser },
   { id: "groups", label: "Groups", icon: Users },
   { id: "calls", label: "Calls", icon: Phone },
-  { id: "saved", label: "Saved", icon: Bookmark },
+  // In the Android app Moments takes Saved's place, and Saved opens from the top of Chats.
+  ANDROID ? { id: "moments", label: "Moments", icon: CircleDashed } : { id: "saved", label: "Saved", icon: Bookmark },
   { id: "settings", label: "Settings", icon: Settings },
 ];
+
+/** People with moments not seen yet, on the Moments tab. */
+function MomentsBadge() {
+  const n = useMomentGroups().others.filter((g) => g.unseen).length;
+  return n > 0 && <span className="rail-badge is-moments">{n > 99 ? "99+" : n}</span>;
+}
 
 /** Unread on the side shown (see SideSwitch for the other one). */
 function useUnread(groupsOnly) {
@@ -42,8 +51,8 @@ export function NavRail({ inert }) {
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
   const phone = useMediaQuery(MOBILE); // no Settings or profile in the bottom bar: they open from the ⋮ menu in Chats
-  // Settings, profile and notifications open from the top of Chats: Chats stays lit.
-  const fromChats = section === "notifications" || (phone && (section === "settings" || section === "profile"));
+  // Settings, profile and notifications (and in the Android app Saved) open from the top of Chats: Chats stays lit.
+  const fromChats = section === "notifications" || (ANDROID && section === "saved") || (phone && (section === "settings" || section === "profile"));
   const items = phone ? ITEMS.filter((it) => it.id !== "settings") : ITEMS;
   const unread = { chats: useUnread(false), groups: useUnread(true) };
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
@@ -72,6 +81,7 @@ export function NavRail({ inert }) {
               <span className="rail-icon">
                 <Icon size={21} />
                 {unread[id] > 0 && <span className="rail-badge">{unread[id] > 99 ? "99+" : unread[id]}</span>}
+                {id === "moments" && <MomentsBadge />}
               </span>
               <span className="rail-label">{label}</span>
             </button>

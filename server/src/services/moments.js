@@ -43,7 +43,7 @@ export function toMomentDTO(m, viewer) {
     e2ee: m.e2ee,
     key: entry ? { recipient: me, epk: entry.epk, iv: entry.iv, ct: entry.ct, sig: entry.sig } : null,
     seen: mine || (m.views || []).some((v) => String(v.user) === me),
-    ...(mine && { viewCount: (m.views || []).length }),
+    ...(mine && { viewCount: (m.views || []).length, commentCount: m.commentCount ?? 0 }),
     createdAt: m.createdAt,
     expiresAt: m.expiresAt,
   };
@@ -53,7 +53,7 @@ export function toMomentDTO(m, viewer) {
 export async function listMoments(userId, organization) {
   const items = await Moment.find(
     { "keys.user": userId, organization: organization ?? null, expiresAt: { $gt: new Date() } },
-    { owner: 1, organization: 1, ref: 1, kind: 1, media: 1, e2ee: 1, views: 1, expiresAt: 1, createdAt: 1, keys: { $elemMatch: { user: userId } } }
+    { owner: 1, organization: 1, ref: 1, kind: 1, media: 1, e2ee: 1, views: 1, commentCount: 1, expiresAt: 1, createdAt: 1, keys: { $elemMatch: { user: userId } } }
   )
     .sort({ createdAt: 1 })
     .populate({ path: "owner", select: PUBLIC_USER_FIELDS })

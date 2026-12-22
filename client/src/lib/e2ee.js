@@ -413,7 +413,7 @@ export const fromBase64 = core.unb64;
 // The text, caption, colours and the file's key travel inside the owner's signed envelope.
 const momentSpace = (ref) => `moment:${ref}`;
 const MOMENT_EPOCH = 1;
-const openedMoments = new Map(); // moment id -> Promise<payload>
+const openedMoments = new Map(); // moment id -> Promise<{ key, payload }>
 
 /** Encrypt a moment's `payload` for me and `users`. Returns { ref, e2ee, keys } as POST /moments takes them. */
 export async function sealMoment(payload, users) {
@@ -438,8 +438,8 @@ export async function sealMoment(payload, users) {
   return { ref, e2ee, keys };
 }
 
-/** What's in a moment, once: throws unless my key opens it and its owner signed it. */
-export function openMoment(m) {
+/** A moment's key and what's in it, once: throws unless my key opens it and its owner signed it. */
+function unlockMoment(m) {
   let p = openedMoments.get(m._id);
   if (!p) {
     p = (async () => {
@@ -461,12 +461,28 @@ export function openMoment(m) {
         senderSignPub: m.owner.publicKeys?.sign,
       });
       if (!verified) throw new Error("This moment's signature is invalid");
-      return payload;
+      return { key, payload };
     })();
     openedMoments.set(m._id, p);
     p.catch(() => openedMoments.delete(m._id));
   }
   return p;
+}
+
+export const openMoment = (m) => unlockMoment(m).then((r) => r.payload);
+
+/** A comment for the moment's owner, sealed with the moment's key and signed by me. */
+export async function sealMomentComment(m, text) {
+  const { key } = await unlockMoment(m);
+  return core.encryptMessage({ key, convId: momentSpace(m.ref), senderId: me.id, epoch: MOMENT_EPOCH, payload: { k: "c", t: text }, signKey: me.keys.sign });
+}
+
+/** The words of a comment on my moment; throws unless its writer signed it. */
+export async function openMomentComment(m, c) {
+  const { key } = await unlockMoment(m);
+  const { payload, verified } = await core.decryptMessage({ key, convId: momentSpace(m.ref), senderId: c.user._id, e2ee: c.e2ee, senderSignPub: c.user.publicKeys?.sign });
+  if (!verified || payload.k !== "c") throw new Error("This comment's signature is invalid");
+  return payload.t;
 }
 
 /** The moment's photo or video as an attachment fileUrl() can show. */

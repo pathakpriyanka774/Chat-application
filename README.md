@@ -24,7 +24,7 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | Organizations and privacy | Sign up on your own (the default), ask to join an organization with its invite code, or create one. Its owner approves everyone who asks. A public account in an organization switches between **Public** and the organization with one tap; each side has its own chats, groups and contacts. An account made for an organization lives only there. Public accounts can be private ([details](#who-can-reach-whom)) |
 | Saved | A private, encrypted place for files, photos, videos, audio, links and notes. Choose Save on any message, use the bookmark in shared media, or drag things in from a chat or your computer. Drag them back onto a chat, or choose Send to chat. Items can have your own note, a collection and a pin, and link back to the original message |
 | Notepad | A page beside any chat where you type, draw or dictate. Private until you turn on **Show to…**; then it appears in the other person's chat window and follows you live. Let people edit, and you write on it together. Send it to the chat as a picture or text, or save a copy to Saved |
-| Moments | Share a photo, a video (up to 60 seconds) or a few words on a colour for 24 hours. They show in a row at the top of Chats for the people you have a chat with, on that side (public or your organization), with a ring that has one segment per moment and stays bright until seen. Tap the sides to go back and forward, hold to pause, swipe down to close or sideways to the next person; message the owner from a moment. Owners see who viewed each one and can delete it early. After a day a moment disappears from every screen and is deleted from the database along with its file. Encrypted end to end like messages |
+| Moments | Share a photo, a video (up to 60 seconds) or a few words on a colour for 24 hours. A small button beside the **Chats** title shows the faces of people with moments and how many have something new; it opens a tray listing everyone's moments (with none anywhere it starts a new one). The Android app has a Moments tab and screen instead (see its README). Tap the sides to go back and forward, hold to pause, swipe down to close or sideways to the next person. Comment on someone's moment, send a heart or a quick emoji, or message them; comments go to the owner alone. Owners see who viewed and what they said, and can delete a moment early. After a day a moment disappears from every screen and is deleted from the database along with its file and comments. Encrypted end to end like messages |
 | Info panel | Profile or group info, shared Media / Files / Links / Voice with counts, members, mute, pin, clear history |
 | Chat list | Shows a chat once someone has written in it, from either side; opening a contact and leaving without writing adds nothing. Groups appear as soon as they're made. The app opens on Chats after every sign-in. The ⋮ menu at the top holds New group, New moment, Mark all as read, your organization, the theme and Settings (on phones Settings is reached only from there, not from the bottom bar) |
 | Notifications | A bell at the top of Chats collects what happens outside your chats: join requests (let people in or decline right there), being let in, declined or removed, becoming an organization's owner, being added to or removed from a group, made its admin, a group or chat deleted, and requests to edit your notepad (allow right there). The server keeps them for three months, so nothing is missed while you're away; the badge clears on every device once you've looked. New messages stay in the chat list, with in-app toasts, optional sound and desktop notifications, and per-chat mute |
@@ -66,11 +66,11 @@ Chat-application/
 │       │   ├── chat/           Conversation, MessageList, MessageBubble, Composer, Attachments, Reactions
 │       │   ├── panel/          InfoPanel, ThreadPanel
 │       │   ├── pad/            Notepad: PadPanel (list), PadEditor, PadSheet (text + ink), PadShare
-│       │   ├── moments/        MomentsBar (row on Chats), MomentRing, MomentViewer, MomentComposer
+│       │   ├── moments/        MomentsDock (button + tray beside the Chats title), MomentsPanel (the Android app's Moments screen), MomentRing, MomentViewer, MomentComposer
 │       │   ├── sidebar/        ChatList, ContactsPanel, Calls/Settings/Profile, PeoplePicker
 │       │   └── common/         Avatar, Modal, Popover/Menu, Toasts, Lightbox, EmojiPicker (lazy)
 │       ├── hooks/              useRealtime (socket → stores), useVoiceRecorder, useMediaQuery
-│       ├── lib/                api, socket, formatting, media, receipts, previews
+│       ├── lib/                api, socket, formatting, media, receipts, previews, platform (the Android build flag)
 │       ├── pages/              AuthPage, ChatApp
 │       ├── store/              auth, chat, ui, toast (zustand)
 │       └── styles/             tokens, base, app, chat, panel, auth
@@ -244,7 +244,7 @@ End-to-end encryption hides what you say, not that you said something. The serve
 - profiles: names, usernames, avatars and status (these aren't encrypted)
 - saved items: their type, file size, dates and whether they're pinned (titles, notes, collections and sources are encrypted)
 - notepads: which chat they belong to, who owns, sees and edits them, when, and roughly how much changed (titles, text and drawings are encrypted)
-- moments: who shared one, on which side, who may see it and who has, when it ends, and the file's size (the words, caption, colour and the photo or video are encrypted)
+- moments: who shared one, on which side, who may see it and who has, who commented and when, when it ends, and the file's size (the words, caption, colour, comments and the photo or video are encrypted)
 - notifications: who did what to whom (asked to join, added to a group…) with organization and group names, which are already visible to it
 
 Push notifications to the Android app pass through Google's Firebase. They carry the sender's name, the group's name and the kind of message ("New message", "Photo", "Voice message"), never what it says.
@@ -254,6 +254,7 @@ Push notifications to the Android app pass through Google's Firebase. They carry
 - **A forgotten password means lost messages.** No one, including the server, can reset it. Changing your password while signed in is fine: it re-encrypts your key vault with the new password and keeps the same keys.
 - **Saved copies outlive the chat.** If a chat or message is deleted for everyone, files and text someone put in Saved stay with them. A file is removed from storage once no message or saved item uses it.
 - **Dictation may leave the browser.** "Speak" in a notepad uses the browser's own speech recognition. Where that isn't available on the device, the browser sends the audio to its maker (Google for Chrome). ChitChat asks before the first use.
+- **Comments are private by the server's rule.** A comment is encrypted with the moment's key, which everyone who can see the moment holds; the server gives each comment only to the moment's owner.
 - **A seen moment can be kept.** Like any photo shown on a screen, someone can screenshot it or save the decrypted file during its day. Deleting a moment removes it from the server and from screens that are open, not from copies already made.
 - **Access to a notepad is enforced by the server.** Someone who could once see a notepad keeps its key, so taking access back relies on the server no longer sending them the page.
 - **Search runs in your browser.** It decrypts the last 2,000 messages of the chat. The server-side search endpoint was removed.
@@ -328,5 +329,6 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | POST | `/moments` | Share one for 24 hours: its encrypted envelope and its key wrapped for me and each person |
 | POST | `/moments/:id/seen` | I watched it (its owner is told) |
 | GET / DELETE | `/moments/:id/views`, `/moments/:id` | Who saw mine; delete mine early |
+| POST / GET | `/moments/:id/comments` | Comment on someone's moment (encrypted, for its owner only); the comments on mine |
 
-Socket events from the server: `message:new`, `message:updated`, `conversation:new|updated|removed`, `receipt`, `delivered:all`, `typing`, `presence`, `presence:init`, `user:updated`, `account:updated`, `moment:new|removed|seen`. The client sends `typing` and `read`.
+Socket events from the server: `message:new`, `message:updated`, `conversation:new|updated|removed`, `receipt`, `delivered:all`, `typing`, `presence`, `presence:init`, `user:updated`, `account:updated`, `moment:new|removed|seen|comment`. The client sends `typing` and `read`.

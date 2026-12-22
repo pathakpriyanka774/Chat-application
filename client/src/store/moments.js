@@ -18,7 +18,9 @@ export const useMoments = create((set, get) => ({
   loaded: false,
   error: null,
   views: {}, // my moment's id -> who saw it, latest first (loaded when asked)
-  viewer: null, // what the viewer shows: { ownerIds, ownerId, startId }
+  comments: {}, // my moment's id -> what people said, latest first (loaded when asked)
+  // composing: false, or how the composer starts: "text", or "media" (straight to picking a photo or video)
+  viewer: null, // what the viewer shows: { ownerIds, ownerId, startId, panel }
   composing: false,
 
   /** Both of my sides at once, so switching between them needs no wait. */
@@ -48,7 +50,8 @@ export const useMoments = create((set, get) => ({
     set((s) => {
       const { [id]: _gone, ...byId } = s.byId;
       const { [id]: _views, ...views } = s.views;
-      return { byId, views };
+      const { [id]: _comments, ...comments } = s.comments;
+      return { byId, views, comments };
     });
   },
 
@@ -81,6 +84,30 @@ export const useMoments = create((set, get) => ({
         }),
       };
     });
+  },
+
+  async loadComments(id) {
+    const { comments } = await api(`/moments/${id}/comments`);
+    set((s) => ({ comments: { ...s.comments, [id]: comments } }));
+    return comments;
+  },
+
+  /** Someone commented on mine. */
+  receiveComment({ momentId, comment, commentCount }) {
+    set((s) => {
+      const m = s.byId[momentId];
+      const list = s.comments[momentId];
+      return {
+        ...(m && { byId: { ...s.byId, [momentId]: { ...m, commentCount } } }),
+        ...(list && { comments: { ...s.comments, [momentId]: [comment, ...list.filter((c) => c._id !== comment._id)] } }),
+      };
+    });
+  },
+
+  /** Say something to a moment's owner; only they see it. */
+  async comment(m, text) {
+    const sealed = await e2ee.sealMomentComment(m, text);
+    await api(`/moments/${m._id}/comments`, { method: "POST", body: { e2ee: sealed } });
   },
 
   async loadViews(id) {
@@ -125,11 +152,12 @@ export const useMoments = create((set, get) => ({
     return { moment, audience: users.length };
   },
 
-  open(ownerIds, ownerId, startId = null) {
-    set({ viewer: { ownerIds, ownerId, startId } });
+  /** `panel`: "views" or "comments" opens my moment with that list showing. */
+  open(ownerIds, ownerId, startId = null, panel = null) {
+    set({ viewer: { ownerIds, ownerId, startId, panel } });
   },
   close: () => set({ viewer: null }),
-  compose: (composing = true) => set({ composing }),
+  compose: (composing = "text") => set({ composing }),
 
   reset() {
     for (const m of Object.values(get().byId)) e2ee.forgetMoment(m);
@@ -138,6 +166,7 @@ export const useMoments = create((set, get) => ({
       loaded: false,
       error: null,
       views: {},
+      comments: {},
       viewer: null,
       composing: false,
     });

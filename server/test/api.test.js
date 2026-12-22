@@ -1572,6 +1572,39 @@ describe("moments", () => {
     assert.equal((await mia.get("/api/moments")).body.moments.find((m) => m._id === textMoment._id).viewCount, 1);
   });
 
+  test("comments go to the owner alone, signed and encrypted, and wake their phone without the words", async () => {
+    const pushes = [];
+    useTransport(async (messages) => (pushes.push(...messages), messages.map(() => ({ success: true }))));
+    await mia.post("/api/push/token", { token: "moment-test-token-" + "x".repeat(140), format: "data" });
+    const key = await e2ee.unwrapConversationKey({ entry: (await noa.get("/api/moments")).body.moments.find((m) => m._id === textMoment._id).key, convId: space(textMoment.ref), epoch: 1, myId: noa.id, myDhKey: noa.identity.keys.dh, myDhPub: noa.identity.publicKeys.dh, creatorSignPub: mia.identity.publicKeys.sign });
+    const say = (who, t) => e2ee.encryptMessage({ key, convId: space(textMoment.ref), senderId: who.id, epoch: 1, payload: { k: "c", t }, signKey: who.identity.keys.sign });
+
+    const got = once(sm, "moment:comment", (e) => e.momentId === textMoment._id);
+    const r = await noa.post(`/api/moments/${textMoment._id}/comments`, { e2ee: await say(noa, "Looks lovely!") });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const e = await got;
+    assert.equal(e.commentCount, 1);
+    assert.equal(e.comment.user._id, noa.id);
+    const opened = await e2ee.decryptMessage({ key, convId: space(textMoment.ref), senderId: e.comment.user._id, e2ee: e.comment.e2ee, senderSignPub: e.comment.user.publicKeys.sign });
+    assert.deepEqual([opened.verified, opened.payload.t], [true, "Looks lovely!"]);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(pushes.some((p) => /commented on your moment/.test(p.data?.title || p.notification?.title || "")), "the owner's phone is told");
+    assert.ok(!JSON.stringify(pushes).includes("lovely"), "never the words");
+    useTransport(null);
+
+    assert.equal((await mia.post(`/api/moments/${textMoment._id}/comments`, { e2ee: await say(mia, "me") })).status, 400, "not on your own");
+    assert.equal((await pip.post(`/api/moments/${textMoment._id}/comments`, { e2ee: await say(pip, "hi") })).status, 404, "not shared with them");
+    assert.equal((await noa.post(`/api/moments/${textMoment._id}/comments`, { e2ee: { v: 1 } })).status, 400);
+
+    const list = (await mia.get(`/api/moments/${textMoment._id}/comments`)).body.comments;
+    assert.deepEqual(list.map((c) => c.user._id), [noa.id]);
+    assert.equal((await noa.get(`/api/moments/${textMoment._id}/comments`)).status, 404, "only the owner reads them");
+    assert.equal((await mia.get("/api/moments")).body.moments.find((m) => m._id === textMoment._id).commentCount, 1);
+    assert.equal("commentCount" in (await noa.get("/api/moments")).body.moments.find((m) => m._id === textMoment._id), false);
+    const { Moment } = await import("../src/models/Moment.js");
+    assert.ok(!JSON.stringify(await Moment.findById(textMoment._id).lean()).includes("lovely"), "stored encrypted");
+  });
+
   test("a photo moment keeps its file encrypted; deleting it removes both, live", async () => {
     const enc = await e2ee.encryptFile(new TextEncoder().encode("jpeg bytes"));
     const form = new FormData();

@@ -77,6 +77,8 @@ router.get("/moments/audience", validate(moments.listSchema, "query"), moments.a
 router.post("/moments", momentLimiter, validate(moments.createSchema), moments.create);
 router.post("/moments/:id/seen", moments.seen);
 router.get("/moments/:id/views", moments.views);
+router.post("/moments/:id/comments", perPerson(1, 30, "You're commenting too fast"), validate(moments.commentSchema), moments.comment);
+router.get("/moments/:id/comments", moments.comments);
 router.delete("/moments/:id", moments.remove);
 
 router.get("/notifications", notifications.list);

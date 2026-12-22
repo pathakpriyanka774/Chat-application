@@ -1,4 +1,4 @@
-import { Bell, BellOff, Building2, CheckCheck, CircleFadingPlus, EllipsisVertical, Moon, Pin, PinOff, Search, Settings, SquarePen, Sun, Trash2, UserPlus, Users } from "lucide-react";
+import { Bell, BellOff, Bookmark, Building2, CheckCheck, CircleFadingPlus, EllipsisVertical, Moon, Pin, PinOff, Search, Settings, SquarePen, Sun, Trash2, UserPlus, Users } from "lucide-react";
 import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api } from "../../lib/api";
@@ -17,8 +17,9 @@ import { Receipt } from "../common/Receipt";
 import { NotificationsButton } from "./NotificationsPanel";
 import { PeoplePicker } from "./PeoplePicker";
 import { TypingDots } from "../common/TypingDots";
-import { MomentsBar } from "../moments/MomentsBar";
+import { ANDROID } from "../../lib/platform";
 import { useMoments } from "../../store/moments";
+import { MomentsDock } from "../moments/MomentsDock";
 
 const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) {
   const navigate = useNavigate();
@@ -180,6 +181,7 @@ export function ChatList({ groupsOnly = false }) {
     const dark = ui.theme === "dark" || (ui.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     const org = user?.organization;
     return [
+      ...(ANDROID ? [{ icon: SquarePen, label: "New chat", onClick: () => setPicker("chat") }] : []),
       { icon: Users, label: "New group", onClick: () => setPicker("group") },
       { icon: CircleFadingPlus, label: "New moment", onClick: () => useMoments.getState().compose() },
       unreadChats > 0 && {
@@ -219,13 +221,20 @@ export function ChatList({ groupsOnly = false }) {
         <h1>
           {groupsOnly ? "Groups" : "Chats"} {loaded && <span className="head-count">{groupsOnly ? list.length : all.length}</span>}
         </h1>
+        {!groupsOnly && !ANDROID && <MomentsDock />}
         <div className="side-actions">
           {!groupsOnly && <NotificationsButton />}
-          {!groupsOnly && (
-            <button className="icon-btn" onClick={() => setPicker("chat")} aria-label="New chat" title="New chat">
-              <SquarePen size={19} />
-            </button>
-          )}
+          {/* In the Android app Saved sits here (its tab went to Moments) and New chat moves into the ⋮ menu. */}
+          {!groupsOnly &&
+            (ANDROID ? (
+              <button className="icon-btn" onClick={() => useUI.getState().setSection("saved")} aria-label="Saved" title="Saved">
+                <Bookmark size={19} />
+              </button>
+            ) : (
+              <button className="icon-btn" onClick={() => setPicker("chat")} aria-label="New chat" title="New chat">
+                <SquarePen size={19} />
+              </button>
+            ))}
           {groupsOnly ? (
             <button className="icon-btn" onClick={() => setPicker("group")} aria-label="New group" title="New group">
               <Users size={19} />
@@ -262,7 +271,6 @@ export function ChatList({ groupsOnly = false }) {
       </div>
 
       <div className="side-scroll scroll">
-        {!groupsOnly && !q && activeFilter === "all" && <MomentsBar />}
         {!loaded ? (
           <ul className="chat-rows" aria-busy="true">
             {Array.from({ length: 7 }, (_, i) => (

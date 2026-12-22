@@ -3,6 +3,8 @@ import { useNavigate, useParams } from "react-router";
 import { Lightbox } from "../components/common/Lightbox";
 import { MomentComposer } from "../components/moments/MomentComposer";
 import { MomentViewer } from "../components/moments/MomentViewer";
+import { MomentsPanel } from "../components/moments/MomentsPanel";
+import { ANDROID } from "../lib/platform";
 import { NavRail } from "../components/NavRail";
 import { SideSwitch } from "../components/org/SideSwitch";
 import { WaitingRoom } from "../components/org/WaitingRoom";
@@ -35,7 +37,7 @@ import "../styles/moments.css";
 import "../styles/pad.css";
 
 /** Sections that differ between the public side and the organization. */
-const SWITCHED = new Set(["chats", "groups", "contacts"]);
+const SWITCHED = new Set(["chats", "groups", "contacts", "moments"]);
 
 const PadPanel = lazy(() => import("../components/pad/PadPanel"));
 
@@ -45,6 +47,7 @@ const SECTIONS = {
   groups: () => <ChatList groupsOnly />,
   contacts: () => <ContactsPanel />,
   calls: () => <CallsPanel />,
+  ...(ANDROID && { moments: () => <MomentsPanel /> }), // the Android app's Moments tab
   saved: () => <SavedPanel />,
   settings: () => <SettingsPanel />,
   profile: () => <ProfilePanel />,

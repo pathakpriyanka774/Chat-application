@@ -11,7 +11,7 @@ export const useUI = create(
       enterToSend: true,
       infoOpen: true, // right panel preference on wide screens
 
-      section: "chats", // chats | notifications | contacts | groups | calls | saved | settings | profile
+      section: "chats", // chats | notifications | contacts | groups | calls | moments | saved | settings | profile
       filter: "all", // all | unread | groups
       side: "public", // public | org: which side of a public account in an organization is shown (see lib/access.js)
       panel: null, // null | info | search | thread | pad
