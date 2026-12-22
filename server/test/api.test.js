@@ -24,6 +24,8 @@ const { createApp } = await import("../src/app.js");
 const { initSocket } = await import("../src/socket/index.js");
 const { Message } = await import("../src/models/Message.js");
 const { User } = await import("../src/models/User.js");
+const { PushToken } = await import("../src/models/PushToken.js");
+const { useTransport } = await import("../src/services/push.js");
 const mongoose = (await import("mongoose")).default;
 
 let server;
@@ -1246,5 +1248,169 @@ describe("shared crypto module", () => {
     const server = new URL("../src/shared/e2ee-core.js", import.meta.url);
     if (!fs.existsSync(client)) return; // the client folder isn't deployed with the server
     assert.equal(fs.readFileSync(server, "utf8"), fs.readFileSync(client, "utf8"));
+  });
+});
+
+describe("push notifications", () => {
+  const [pia, quinn, rae] = [client(), client(), client()];
+  const TOKEN = "phone-of-quinn-" + "q".repeat(40);
+  const OTHER = "phone-of-rae-" + "r".repeat(40);
+  let sent = [];
+  let waiting = [];
+  let gone = new Set(); // tokens Firebase no longer knows
+  let chat;
+
+  /** The next push (or none within ms). */
+  const nextPush = (ms = 1500) =>
+    new Promise((resolve) => {
+      const take = (m) => (clearTimeout(t), resolve(m));
+      const t = setTimeout(() => {
+        waiting = waiting.filter((w) => w !== take);
+        resolve(null);
+      }, ms);
+      waiting.push(take);
+    });
+
+  before(async () => {
+    useTransport(async (messages) => {
+      sent.push(...messages);
+      for (const m of messages) waiting.shift()?.(m);
+      return messages.map((m) => (gone.has(m.token) ? { success: false, error: { code: "messaging/registration-token-not-registered" } } : { success: true }));
+    });
+    await pia.register({ username: "pushpia", email: "pushpia@test.dev", displayName: "Pia" });
+    await quinn.register({ username: "pushquinn", email: "pushquinn@test.dev", displayName: "Quinn" });
+    await rae.register({ username: "pushrae", email: "pushrae@test.dev", displayName: "Rae" });
+    chat = (await pia.post("/api/conversations/direct", { userId: quinn.id })).body.conversation._id;
+  });
+  after(() => useTransport(null));
+
+  test("a phone registers its address; nonsense is refused, and it says whether the server pushes", async () => {
+    assert.equal((await quinn.post("/api/push/token", { token: "short" })).status, 400);
+    const r = await quinn.post("/api/push/token", { token: TOKEN, sound: true });
+    assert.deepEqual([r.status, r.body], [200, { enabled: true }]);
+    assert.equal(await PushToken.countDocuments({ token: TOKEN }), 1);
+    assert.equal((await client().post("/api/push/token", { token: TOKEN })).status, 401);
+  });
+
+  test("a message to someone with no ChitChat open wakes their phone, without its words", async () => {
+    const push = nextPush();
+    await pia.send(chat, "the secret plan");
+    const m = await push;
+    assert.ok(m, "pushed");
+    assert.equal(m.token, TOKEN);
+    assert.deepEqual(m.notification, { title: "Pia", body: "New message" });
+    assert.deepEqual(m.data, { conversationId: chat });
+    assert.deepEqual([m.android.notification.tag, m.android.notification.channelId, m.android.priority], [chat, "messages", "high"]);
+    assert.ok(!JSON.stringify(m).includes("secret"));
+  });
+
+  test("unread messages are counted", async () => {
+    const push = nextPush();
+    await pia.send(chat, "and another");
+    assert.equal((await push).notification.body, "2 new messages");
+  });
+
+  test("nothing is pushed while they have ChitChat in front of them; in the background it is", async () => {
+    const s = quinn.socket();
+    await connected(s);
+    let push = nextPush(600);
+    await pia.send(chat, "seen live");
+    assert.equal(await push, null);
+
+    assert.equal(await s.emitWithAck("away", true), true);
+    push = nextPush();
+    await pia.send(chat, "while away");
+    assert.ok(await push);
+
+    await s.emitWithAck("away", false);
+    push = nextPush(600);
+    await pia.send(chat, "back again");
+    assert.equal(await push, null);
+    s.close();
+  });
+
+  test("a socket that opens in the background counts as away", async () => {
+    const s = ioClient(baseUrl, { extraHeaders: { cookie: quinn.cookie }, transports: ["websocket"], forceNew: true, auth: { away: true } });
+    sockets.push(s);
+    await connected(s);
+    const push = nextPush();
+    await pia.send(chat, "phone in pocket");
+    assert.ok(await push);
+    s.close();
+  });
+
+  test("muted chats, thread replies and their own messages don't push", async () => {
+    await quinn.patch(`/api/conversations/${chat}/prefs`, { muted: true });
+    let push = nextPush(600);
+    await pia.send(chat, "muted");
+    assert.equal(await push, null);
+    await quinn.patch(`/api/conversations/${chat}/prefs`, { muted: false });
+
+    const root = (await quinn.send(chat, "a thread")).body.message;
+    push = nextPush(600);
+    await pia.send(chat, "in the thread", { threadRoot: root._id });
+    assert.equal(await push, null);
+  });
+
+  test("photos say so; sound off on that phone uses the quiet channel", async () => {
+    await quinn.post("/api/push/token", { token: TOKEN, sound: false });
+    const s = quinn.socket(); // reading the chat clears the unread count
+    await connected(s);
+    assert.equal((await s.emitWithAck("read", { conversationId: chat })).ok, true);
+    s.close();
+    await new Promise((r) => setTimeout(r, 100));
+
+    const enc = await e2ee.encryptFile(new Uint8Array(64));
+    const form = new FormData();
+    form.append("kind", "image");
+    form.append("file", new Blob([enc.data], { type: "application/octet-stream" }), "blob");
+    const up = await pia.post("/api/uploads", null, { form });
+    assert.equal(up.status, 201, JSON.stringify(up.body));
+    const { url, kind, size, mime } = up.body.attachment;
+    const push = nextPush();
+    const r = await pia.post(`/api/conversations/${chat}/messages`, {
+      e2ee: await pia.seal(chat, { t: "", a: [{ key: enc.key, iv: enc.iv, name: "beach.jpg", mime: "image/jpeg" }] }),
+      attachments: [{ kind, url, size, mime }],
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const m = await push;
+    assert.deepEqual([m.notification.body, m.android.notification.channelId], ["Photo", "messages-quiet"]);
+  });
+
+  test("notifications push too, opening the notifications screen", async () => {
+    const push = nextPush();
+    await pia.post("/api/conversations/group", { name: "Push party", memberIds: [quinn.id] });
+    const m = await push;
+    assert.deepEqual([m.notification.title, m.data.open], ["Pia added you to Push party", "notifications"]);
+  });
+
+  test("an address goes with whoever signed in on that phone last, and turning off removes it", async () => {
+    await rae.post("/api/push/token", { token: TOKEN });
+    assert.equal(String((await PushToken.findOne({ token: TOKEN })).user), rae.id);
+    assert.equal((await quinn.request("DELETE", "/api/push/token", { token: TOKEN })).status, 204);
+    assert.equal(await PushToken.countDocuments({ token: TOKEN }), 1, "not Quinn's to remove");
+    await rae.request("DELETE", "/api/push/token", { token: TOKEN });
+    assert.equal(await PushToken.countDocuments({ token: TOKEN }), 0);
+  });
+
+  test("signing out on the phone stops it there", async () => {
+    await rae.post("/api/push/token", { token: OTHER });
+    assert.equal((await rae.post("/api/auth/logout", { pushToken: OTHER })).status, 204);
+    assert.equal(await PushToken.countDocuments({ token: OTHER }), 0);
+  });
+
+  test("an address Firebase has forgotten is dropped", async () => {
+    await quinn.post("/api/push/token", { token: OTHER });
+    gone.add(OTHER);
+    const push = nextPush();
+    await pia.send(chat, "anyone there?");
+    assert.ok(await push);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(await PushToken.countDocuments({ token: OTHER }), 0);
+  });
+
+  test("without Firebase set up the server says so and sends nothing", async () => {
+    useTransport(null);
+    assert.deepEqual((await quinn.post("/api/push/token", { token: TOKEN })).body, { enabled: false });
   });
 });

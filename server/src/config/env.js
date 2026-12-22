@@ -30,6 +30,9 @@ export const env = Object.freeze({
   // Where browsers should open the realtime socket when the app is served from another host.
   // Render sets RENDER_EXTERNAL_URL automatically. Empty = same origin.
   publicUrl: (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "").replace(/\/$/, ""),
+  // Firebase service account key (the JSON, base64 of it, or a path to the file) for push
+  // notifications to the Android app. Empty = no push.
+  firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT || "",
   clientDist: path.resolve(root, "../client/dist"),
   cookieName: "cc_session",
 });

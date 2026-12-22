@@ -3,6 +3,7 @@ import { Conversation } from "../models/Conversation.js";
 import { Message } from "../models/Message.js";
 import { PUBLIC_USER_FIELDS } from "../models/User.js";
 import { UPLOAD_URL_RE } from "../middleware/upload.js";
+import { pushLater } from "./push.js";
 import { filesExist } from "./storage.js";
 import { emitToConversation, onlineAmong } from "../socket/index.js";
 import { badRequest, conflict, extractLinks, isObjectId, notFound } from "../utils/http.js";
@@ -172,8 +173,33 @@ export async function createMessage({
   for (const r of receipts) emitToConversation(conversationId, "receipt", { conversationId, ...r });
   if (threadRoot) {
     emitToConversation(conversationId, "message:updated", await loadMessageDTO(threadRoot));
+  } else if (kind === "user") {
+    pushNewMessage(conv, dto);
   }
   return dto;
+}
+
+/** What a push can say about a message: only its kind. The words stay encrypted, out of Google's hands too. */
+function pushPreview(m) {
+  const a = m.attachments?.[0];
+  if (!a) return "New message";
+  if (a.kind === "image") return m.attachments.length > 1 ? `${m.attachments.length} photos` : "Photo";
+  return { video: "Video", voice: "Voice message", audio: "Audio" }[a.kind] || "File";
+}
+
+/** Everyone in the chat who hasn't muted it, unless they're looking at ChitChat already. */
+function pushNewMessage(conv, m) {
+  const sender = String(m.sender?._id ?? m.sender);
+  const to = conv.participants.filter((p) => uidOf(p) !== sender && !p.muted).map(uidOf);
+  if (!to.length) return;
+  const name = m.sender?.displayName || "Someone";
+  const title = conv.type === "group" ? `${name} in ${conv.name || "a group"}` : name;
+  const preview = pushPreview(m);
+  const conversationId = String(conv._id);
+  pushLater(to, async (userId) => {
+    const unread = await countUnread(conv, userId);
+    return { title, body: unread > 1 ? `${unread} new messages` : preview, tag: conversationId, data: { conversationId } };
+  });
 }
 
 export function createSystemMessage(conv, actorId, text) {

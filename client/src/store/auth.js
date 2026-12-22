@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
 import * as e2ee from "../lib/e2ee";
+import { pushToken } from "../lib/push";
 import { disconnectSocket } from "../lib/socket";
 import { useNotifications } from "./notifications";
 import { useTrust } from "./trust";
@@ -105,7 +106,7 @@ export const useAuth = create((set, get) => ({
 
   async logout() {
     const id = get().user?._id;
-    await api("/auth/logout", { method: "POST" }).catch(() => {});
+    await api("/auth/logout", { method: "POST", body: pushToken() ? { pushToken: pushToken() } : undefined }).catch(() => {});
     disconnectSocket();
     await e2ee.forget(id);
     useTrust.getState().reset();

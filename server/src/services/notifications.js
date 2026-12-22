@@ -1,6 +1,7 @@
 import { Notification } from "../models/Notification.js";
 import { PUBLIC_USER_FIELDS, toPublicUser } from "../models/User.js";
 import { emitToUser } from "../socket/index.js";
+import { pushLater } from "./push.js";
 
 const KEEP = 100; // per person; older ones that need nothing from them go
 const ACTOR = { path: "actor", select: PUBLIC_USER_FIELDS };
@@ -38,6 +39,27 @@ async function trim(userId) {
   if (old.length) await Notification.deleteMany({ _id: { $in: old.map((o) => o._id) }, state: { $ne: "pending" } });
 }
 
+/** The same words as the notifications screen, for a phone's notification. */
+export function noticeLine(n) {
+  const who = n.actor?.displayName || "Someone";
+  const org = n.organization?.name || "the organization";
+  const chat = n.conversation?.name || "a group";
+  switch (n.type) {
+    case "org.request": return `${who} asked to join ${org}`;
+    case "org.joined": return `${org} let you in`;
+    case "org.declined": return `${org} didn't accept your request to join`;
+    case "org.removed": return `${who} removed you from ${org}`;
+    case "org.owner": return `You now own ${org}. ${who} left, so join requests come to you.`;
+    case "group.added": return `${who} added you to ${chat}`;
+    case "group.removed": return `${who} removed you from ${chat}`;
+    case "group.admin": return `${who} made you an admin of ${chat}`;
+    case "group.deleted": return `${who} deleted the group ${chat}`;
+    case "chat.deleted": return `${who} deleted your chat with them`;
+    case "pad.ask": return n.conversation?.name ? `${who} wants to edit your notepad in ${chat}` : `${who} wants to edit your notepad`;
+    default: return "Something changed in your account";
+  }
+}
+
 /**
  * Tell someone, live and for later. Nobody is told about what they did themselves.
  * organization / conversation: { _id, name } (a document will do).
@@ -50,6 +72,7 @@ export async function notify(userId, { type, key, actor = null, organization, co
       ? await Notification.findOneAndUpdate({ user: userId, key }, { $set: fields }, { upsert: true, returnDocument: "after" }).populate(ACTOR).lean()
       : (await (await Notification.create({ user: userId, ...fields })).populate(ACTOR)).toObject();
     emitToUser(String(userId), "notification:new", toNotificationDTO(n));
+    pushLater([userId], { title: noticeLine(n), tag: `notice:${n._id}`, data: { open: "notifications" } });
     trim(userId).catch(() => {});
     return n;
   } catch (err) {

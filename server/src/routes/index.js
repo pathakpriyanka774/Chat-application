@@ -7,6 +7,7 @@ import * as messages from "../controllers/message.controller.js";
 import * as notifications from "../controllers/notification.controller.js";
 import * as organizations from "../controllers/organization.controller.js";
 import * as pads from "../controllers/pad.controller.js";
+import * as push from "../controllers/push.controller.js";
 import * as saved from "../controllers/saved.controller.js";
 import { uploadFile } from "../controllers/upload.controller.js";
 import * as users from "../controllers/user.controller.js";
@@ -49,6 +50,9 @@ router.use(requireAuth);
 router.get("/users", validate(users.listUsersSchema, "query"), users.listUsers);
 router.patch("/users/me", validate(users.updateMeSchema), users.updateMe);
 router.get("/users/:id", users.getUser);
+
+router.post("/push/token", validate(push.saveSchema), push.save);
+router.delete("/push/token", validate(push.dropSchema), push.drop);
 
 router.post("/organization", organizationLimiter, validate(organizations.createSchema), organizations.create);
 router.post("/organization/join", organizationLimiter, validate(organizations.joinSchema), organizations.join);

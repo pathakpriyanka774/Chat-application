@@ -144,10 +144,25 @@ Example: the client on `https://chat.example.com` and the API on `https://chatap
    - `MONGO_URL`: the Atlas string, including the database name. Atlas's *Network Access* must allow the server's IP.
    - `JWT_SECRET`: a long random string.
    - `CLIENT_ORIGIN=https://chat.example.com`
+   - `FIREBASE_SERVICE_ACCOUNT` (optional): turns on push notifications for the Android app. See [Push notifications](#push-notifications-android-app).
    Then open `https://chatapi.example.com/api/health`. It should return `{"ok":true}`.
 2. **Client.** Build with `VITE_API_TARGET=https://chatapi.example.com`, either in `client/.env` or as a build variable in hPanel, and publish `client/dist`, including the hidden `.htaccess` file. The address is fixed at build time, so rebuild after changing it.
 
 Hostinger's web and cloud plans don't accept WebSockets. Realtime falls back to HTTP long-polling, which needs no setup.
+
+### Push notifications (Android app)
+
+The Android app gets new messages and notifications through Firebase Cloud Messaging while it's closed or in the background. The server sends them only to people who have no ChitChat in front of them: no open session, or only sessions in the background (a hidden browser tab, or the app behind another app). Muted chats and thread replies don't push, as in the app itself.
+
+1. In the [Firebase console](https://console.firebase.google.com), open the project that holds the Android app (package `com.prooptivise.chitchat`).
+2. Go to *Project settings*, then *Service accounts*, and select *Generate new private key*. A JSON file downloads.
+3. Set it as `FIREBASE_SERVICE_ACCOUNT` on the server, in any of these forms:
+   - the file's contents on one line
+   - base64 of the file: `base64 -w0 key.json`. This is the easiest to paste into a hosting panel.
+   - the path to the file on the server
+4. Restart the server. Its log says `[push] on, through Firebase project …`, or why it's off.
+
+The key lets anyone send notifications as your app: keep it out of git and out of the client. Without it everything else works, and the app notifies only while it's running, as before.
 
 ### Tests
 
@@ -156,7 +171,7 @@ npm test                                         # uses mongodb://127.0.0.1:2701
 TEST_MONGO_URL=mongodb://host:port npm test      # or another MongoDB
 ```
 
-The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, saved items, notepads, pagination, uploads and group admin rules. It also checks the encryption: the database holds only ciphertext, plaintext and stale keys are refused, keys rotate when members change, and every signature verifies.
+The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, saved items, notepads, notifications, push notifications, pagination, uploads and group admin rules. It also checks the encryption: the database holds only ciphertext, plaintext and stale keys are refused, keys rotate when members change, and every signature verifies.
 
 ## Migrating from the 2023 version
 
@@ -221,6 +236,8 @@ End-to-end encryption hides what you say, not that you said something. The serve
 - notepads: which chat they belong to, who owns, sees and edits them, when, and roughly how much changed (titles, text and drawings are encrypted)
 - notifications: who did what to whom (asked to join, added to a group…) with organization and group names, which are already visible to it
 
+Push notifications to the Android app pass through Google's Firebase. They carry the sender's name, the group's name and the kind of message ("New message", "Photo", "Voice message"), never what it says.
+
 ### Trade-offs to know about
 
 - **A forgotten password means lost messages.** No one, including the server, can reset it. Changing your password while signed in is fine: it re-encrypts your key vault with the new password and keeps the same keys.
@@ -273,6 +290,7 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | GET / POST / DELETE | `/organization/requests`, `/organization/requests/:userId` | Requests to join; let someone in or decline (owner) |
 | POST / DELETE | `/organization/code`, `/organization/people/:userId` | New invite code, remove someone (owner) |
 | GET / DELETE | `/notifications`, `/notifications/:id` | My notifications with the unseen count; remove one, or all that don't wait for an answer |
+| POST / DELETE | `/push/token` | Register this phone for push notifications (`{ token, sound }`; answers whether the server sends pushes), or stop |
 | POST | `/notifications/seen` | Mark everything seen (the badge clears on all my devices) |
 | POST | `/uploads` | Upload one file (`file` field), returns an attachment descriptor |
 | GET | `/conversations` | My conversations with unread counts |

@@ -12,6 +12,7 @@ import {
 import { env } from "../config/env.js";
 import { Organization } from "../models/Organization.js";
 import { User } from "../models/User.js";
+import { dropPushToken } from "../services/push.js";
 import { askOwner, createOrganization, findByCode, selfDTO } from "../services/organizations.js";
 import { badRequest, conflict, unauthorized } from "../utils/http.js";
 import { organizationCode, organizationName } from "./organization.controller.js";
@@ -140,7 +141,10 @@ export async function login(req, res) {
   res.json({ user: await selfDTO(user) });
 }
 
-export function logout(_req, res) {
+export async function logout(req, res) {
+  // The phone being signed out stops getting this account's notifications.
+  const pushToken = req.body?.pushToken;
+  if (typeof pushToken === "string" && pushToken.length <= 4096) await dropPushToken(pushToken).catch(() => {});
   clearSessionCookie(res);
   res.status(204).end();
 }
