@@ -491,36 +491,59 @@ textarea.input {
 }
 
 /* ---------- Toasts ---------- */
+/* At the top, newest first: clear of the composer and the phone's tab bar. */
 .toasts {
   position: fixed;
+  top: 16px;
   right: 20px;
-  bottom: 20px;
   z-index: 80;
-  display: grid;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
   gap: 8px;
-  width: min(360px, calc(100vw - 40px));
+  width: min(380px, calc(100vw - 40px));
+  pointer-events: none;
 }
 .toast {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 12px 12px 14px;
+  padding: 11px 10px 11px 14px;
+  border: 1px solid var(--line-strong);
   border-radius: 16px;
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--paper);
+  color: var(--text);
   box-shadow: var(--shadow-3);
   font-size: var(--fs-14);
   animation: toast-in var(--med) var(--ease);
   text-align: left;
   width: 100%;
+  pointer-events: auto;
 }
+/* In the dark theme the panels are the page itself: a shade lighter reads as on top of it. */
 [data-theme="dark"] .toast {
-  background: var(--paper-3);
-  color: var(--text);
+  background: var(--paper-2);
 }
-.toast.is-error {
-  background: var(--danger);
-  color: #fff;
+button.toast:hover {
+  background: var(--paper-2);
+}
+[data-theme="dark"] button.toast:hover {
+  background: var(--paper-3);
+}
+.toast > svg {
+  flex: none;
+  color: var(--iris);
+}
+.toast.is-success > svg {
+  color: var(--mint);
+}
+.toast.is-error,
+[data-theme="dark"] .toast.is-error {
+  background: color-mix(in srgb, var(--danger) 9%, var(--paper));
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
+}
+.toast.is-error > svg {
+  color: var(--danger);
 }
 .toast .toast-text {
   flex: 1;
@@ -529,21 +552,33 @@ textarea.input {
 .toast strong {
   display: block;
   font-weight: 700;
+  color: var(--text);
 }
 .toast .toast-text span {
   display: block;
-  opacity: 0.78;
+  color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.toast .icon-btn {
+  color: var(--text-2);
+}
 .toast .avatar .presence {
   display: none;
+}
+@media (max-width: 767px) {
+  .toasts {
+    top: calc(8px + env(safe-area-inset-top));
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
 }
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.98);
+    transform: translateY(-10px) scale(0.98);
   }
 }
 

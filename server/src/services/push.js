@@ -21,13 +21,37 @@ let transport;
 let starting;
 let status = { on: false, problem: "FIREBASE_SERVICE_ACCOUNT isn't set on the server." };
 
+/** Why a value isn't a usable key, in words that point at the fix. Never quotes the value: it's a secret. */
+class KeyProblem extends Error {}
+
 function readServiceAccount(raw) {
   const value = raw.trim();
-  const text = value.startsWith("{") ? value : fs.existsSync(value) ? fs.readFileSync(value, "utf8") : Buffer.from(value, "base64").toString("utf8");
-  const account = JSON.parse(text);
+  const size = `(${value.length} characters; a service account key file is about 2,300)`;
+  if (/^AIza[\w-]{20,}$/.test(value)) throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT holds an API key. The server needs the service account key instead. ${GET_KEY}`);
+  let text;
+  if (value.startsWith("{")) text = value;
+  else if (value.length < 300 && fs.existsSync(value)) text = fs.readFileSync(value, "utf8");
+  else text = Buffer.from(value, "base64").toString("utf8");
+  let account;
+  try {
+    account = JSON.parse(text);
+  } catch {
+    if (value.startsWith("{") && value.length < 200) {
+      throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT looks cut off at the end of the file's first line ${size}. The hosting panel probably kept only one line: paste the key as base64 instead (base64 -w0 key.json).`);
+    }
+    if (value.startsWith("{")) {
+      throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT isn't valid JSON ${size}: the hosting panel may have changed its quotes or line breaks. Paste the key as base64 instead (base64 -w0 key.json).`);
+    }
+    throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT is neither the key's JSON, nor base64 of it, nor the path to the file ${size}. ${GET_KEY}`);
+  }
+  if (account?.project_info || account?.client?.[0]?.client_info) {
+    throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT holds google-services.json, which belongs in the Android app. The server needs the service account key instead. ${GET_KEY}`);
+  }
+  if (account?.type !== "service_account" || !account.project_id || !account.client_email || typeof account.private_key !== "string") {
+    throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT is JSON, but not a service account key. ${GET_KEY}`);
+  }
   // Hosting panels often store the key's line breaks as the two characters \n.
-  if (typeof account.private_key === "string") account.private_key = account.private_key.replace(/\\n/g, "\n");
-  if (!account.project_id || !account.client_email || !account.private_key) throw new Error("not a service account key");
+  account.private_key = account.private_key.replace(/\\n/g, "\n");
   return account;
 }
 
@@ -41,9 +65,9 @@ async function start() {
   let account;
   try {
     account = readServiceAccount(env.firebaseServiceAccount);
-  } catch {
-    // Never the parser's message: it quotes part of the value, which is a secret.
-    return off(`FIREBASE_SERVICE_ACCOUNT isn't a service account key (an API key or server key won't do). ${GET_KEY}`);
+  } catch (err) {
+    // Only our own words: a parser's message would quote part of the value, which is a secret.
+    return off(err instanceof KeyProblem ? err.message : `FIREBASE_SERVICE_ACCOUNT can't be read. ${GET_KEY}`);
   }
   let admin;
   try {

@@ -34,7 +34,7 @@ export function Toasts() {
         ) : (
           <div key={t.id} className={`toast is-${t.type}`}>
             {content}
-            <button className="icon-btn sm" style={{ color: "inherit" }} onClick={() => dismiss(t.id)} aria-label="Dismiss">
+            <button className="icon-btn sm" onClick={() => dismiss(t.id)} aria-label="Dismiss">
               <X size={16} />
             </button>
           </div>
