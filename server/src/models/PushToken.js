@@ -11,6 +11,9 @@ const pushTokenSchema = new mongoose.Schema(
     token: { type: String, required: true, unique: true, maxlength: 4096 },
     user: { type: ObjectId, ref: "User", required: true, index: true },
     sound: { type: Boolean, default: true }, // Settings, Notifications, Sound on that phone
+    // "data": the app (1.5.0+) wakes, shows the notification itself and confirms delivery.
+    // "notification": older apps, where Android shows it and the app isn't woken.
+    format: { type: String, enum: ["notification", "data"], default: "notification" },
   },
   { timestamps: true }
 );

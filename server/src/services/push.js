@@ -5,6 +5,7 @@
  * ChitChat isn't on screen (on screen, the app gets it quietly and shows its own banner).
  * Off until FIREBASE_SERVICE_ACCOUNT is set; /api/health says whether it works.
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import { env } from "../config/env.js";
 import { PushToken } from "../models/PushToken.js";
@@ -98,8 +99,8 @@ export function useTransport(fn) {
   status = fn ? { on: true, project: "test" } : { on: false, problem: "off for this test" };
 }
 
-export async function savePushToken(userId, token, sound = true) {
-  await PushToken.updateOne({ token }, { $set: { user: userId, sound } }, { upsert: true });
+export async function savePushToken(userId, token, sound = true, format = "notification") {
+  await PushToken.updateOne({ token }, { $set: { user: userId, sound, format } }, { upsert: true });
   const old = await PushToken.find({ user: userId }, { _id: 1 }).sort({ updatedAt: -1 }).skip(KEEP).lean();
   if (old.length) await PushToken.deleteMany({ _id: { $in: old.map((t) => t._id) } });
 }
@@ -109,9 +110,63 @@ export function dropPushToken(token, userId) {
   return PushToken.deleteOne(userId ? { token, user: userId } : { token });
 }
 
+/* ------------------------------------------------ delivery receipts */
+
+const ackKey = () => crypto.createHash("sha256").update(`push-delivered:${env.jwtSecret}`).digest();
+const ackSign = (text) => crypto.createHmac("sha256", ackKey()).update(text).digest("base64url");
+const ACK = /^([a-f\d]{24})\.([a-f\d]{24})\.(\d{10,15})\.([\w-]{43})$/;
+const ACK_DAYS = 3; // pushes live a day; a phone that was off a little longer may still confirm
+
+/** A receipt the phone sends back when the push arrives: "this person has this chat up to `at`". */
+export function deliveryAck(userId, conversationId, at) {
+  const text = `${userId}.${conversationId}.${new Date(at).getTime()}`;
+  return `${text}.${ackSign(text)}`;
+}
+
+/** { userId, conversationId, at } if this server signed it and it's recent, else null. */
+export function readDeliveryAck(ack) {
+  const m = ACK.exec(String(ack || ""));
+  if (!m) return null;
+  const expected = Buffer.from(ackSign(`${m[1]}.${m[2]}.${m[3]}`));
+  const given = Buffer.from(m[4]);
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
+  const at = Number(m[3]);
+  if (at > Date.now() + 5 * 60_000 || at < Date.now() - ACK_DAYS * 86_400_000) return null;
+  return { userId: m[1], conversationId: m[2], at: new Date(at) };
+}
+
+/* ----------------------------------------------------------- sending */
+
+function messageFor(t, note) {
+  const { title, body, tag, data = {}, silent } = note;
+  const strings = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
+  const channel = t.sound === false ? "messages-quiet" : "messages";
+  if (t.format === "data") {
+    // Wakes the app even when it's closed: it shows the notification and confirms delivery.
+    // Silent ones (muted chats, thread replies) only confirm, so they needn't wake it at once.
+    return {
+      token: t.token,
+      data: strings({ ...data, tag, ...(silent ? { silent: 1 } : { title, body, channel }) }),
+      android: { priority: silent ? "normal" : "high", ttl: 24 * 3600 * 1000 },
+    };
+  }
+  return {
+    token: t.token,
+    notification: { title, ...(body && { body }) },
+    data: strings(data),
+    android: {
+      priority: "high", // delivered at once, even while the phone sleeps
+      ttl: 24 * 3600 * 1000, // a day late is too late
+      // One per chat: a newer message replaces the one before it.
+      notification: { tag, channelId: channel, icon: "ic_stat_chat", color: "#5B4CF0" },
+    },
+  };
+}
+
 /**
  * Push to these people's phones.
- * note: { title, body?, tag, data? }, or (userId) => that (or null to skip them).
+ * note: { title, body?, tag, data?, silent? }, or (userId) => that (or null to skip them).
+ * Silent notes reach only apps that can take them (they confirm delivery and show nothing).
  */
 export async function pushTo(userIds, note) {
   if (!(await pushEnabled())) return 0;
@@ -122,24 +177,12 @@ export async function pushTo(userIds, note) {
 
   const notes = new Map();
   for (const u of new Set(tokens.map((t) => String(t.user)))) notes.set(u, await (typeof note === "function" ? note(u) : note));
-  const list = tokens.filter((t) => notes.get(String(t.user)));
-  if (!list.length) return 0;
-
-  const messages = list.map((t) => {
-    const { title, body, tag, data = {} } = notes.get(String(t.user));
-    return {
-      token: t.token,
-      notification: { title, ...(body && { body }) },
-      data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, String(v)])),
-      android: {
-        priority: "high", // delivered at once, even while the phone sleeps
-        ttl: 24 * 3600 * 1000, // a day late is too late
-        collapseKey: tag,
-        // One per chat: a newer message replaces the one before it.
-        notification: { tag, channelId: t.sound === false ? "messages-quiet" : "messages", icon: "ic_stat_chat", color: "#5B4CF0" },
-      },
-    };
+  const list = tokens.filter((t) => {
+    const note = notes.get(String(t.user));
+    return note && (!note.silent || t.format === "data");
   });
+  if (!list.length) return 0;
+  const messages = list.map((t) => messageFor(t, notes.get(String(t.user))));
 
   const results = await transport(messages);
   const stale = list.filter((_, i) => !results[i]?.success && STALE.has(results[i]?.error?.code)).map((t) => t._id);

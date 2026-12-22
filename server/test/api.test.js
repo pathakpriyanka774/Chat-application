@@ -1299,7 +1299,8 @@ describe("push notifications", () => {
     assert.ok(m, "pushed");
     assert.equal(m.token, TOKEN);
     assert.deepEqual(m.notification, { title: "Pia", body: "New message" });
-    assert.deepEqual(m.data, { conversationId: chat });
+    assert.deepEqual(Object.keys(m.data).sort(), ["ack", "conversationId"]);
+    assert.equal(m.data.conversationId, chat);
     assert.deepEqual([m.android.notification.tag, m.android.notification.channelId, m.android.priority], [chat, "messages", "high"]);
     assert.ok(!JSON.stringify(m).includes("secret"));
   });
@@ -1391,6 +1392,72 @@ describe("push notifications", () => {
     assert.ok(await push);
     await new Promise((r) => setTimeout(r, 200));
     assert.equal(await PushToken.countDocuments({ token: OTHER }), 0);
+  });
+
+  test("an app that can be woken gets data it shows itself, with a receipt for each message", async () => {
+    const PHONE = "phone-that-wakes-" + "w".repeat(40);
+    await quinn.post("/api/push/token", { token: PHONE, sound: true, format: "data" });
+    const push = nextPush();
+    const sent = (await pia.send(chat, "wake up")).body.message;
+    const m = await push;
+    assert.equal(m.token, PHONE);
+    assert.equal(m.notification, undefined, "Android doesn't show it: the app does");
+    assert.deepEqual([m.data.title, m.data.tag, m.data.channel, m.data.conversationId, m.android.priority], ["Pia", chat, "messages", chat, "high"]);
+    assert.match(m.data.ack, new RegExp(`^${quinn.id}\\.${chat}\\.${new Date(sent.createdAt).getTime()}\\.`));
+    assert.ok(!JSON.stringify(m).includes("wake up"));
+  });
+
+  test("the phone's receipt shows the message as delivered to the sender, live", async () => {
+    const PHONE = "phone-that-wakes-" + "w".repeat(40);
+    const { Conversation } = await import("../src/models/Conversation.js");
+    const delivered = async () => (await Conversation.findById(chat).lean()).participants.find((p) => String(p.user) === quinn.id).lastDeliveredAt;
+    const push = nextPush();
+    const sent = (await pia.send(chat, "did it arrive?")).body.message;
+    const m = await push;
+    assert.equal(m.token, PHONE);
+    assert.ok((await delivered()) < new Date(sent.createdAt), "not delivered yet: Quinn's app is closed");
+
+    const s = pia.socket();
+    await connected(s);
+    const tick = once(s, "receipt", (r) => r.userId === quinn.id && r.lastDeliveredAt);
+    const phone = client(); // no session: the receipt is enough
+    assert.equal((await phone.post("/api/push/delivered", { ack: m.data.ack })).status, 204);
+    const r = await tick;
+    assert.deepEqual([r.conversationId, new Date(r.lastDeliveredAt).getTime()], [chat, new Date(sent.createdAt).getTime()]);
+    assert.equal((await delivered()).getTime(), new Date(sent.createdAt).getTime());
+
+    // Again, or an older one: nothing goes back in time and nothing more is said.
+    assert.equal((await phone.post("/api/push/delivered", { ack: m.data.ack })).status, 204);
+    assert.equal((await delivered()).getTime(), new Date(sent.createdAt).getTime());
+    s.close();
+  });
+
+  test("a forged, altered or stale receipt is refused", async () => {
+    const { deliveryAck } = await import("../src/services/push.js");
+    const phone = client();
+    const good = deliveryAck(quinn.id, chat, Date.now());
+    const [u, c, at, sig] = good.split(".");
+    for (const ack of [
+      `${u}.${c}.${Number(at) + 1}.${sig}`, // a later time with the old signature
+      `${pia.id}.${c}.${at}.${sig}`, // someone else
+      `${u}.${c}.${at}.${"A".repeat(43)}`,
+      deliveryAck(quinn.id, chat, Date.now() - 4 * 86_400_000), // days old
+      "nonsense",
+    ]) {
+      assert.equal((await phone.post("/api/push/delivered", { ack })).status, 400, ack);
+    }
+    assert.equal((await phone.post("/api/push/delivered", { ack: good })).status, 204);
+  });
+
+  test("muted chats and thread replies reach an app that can be woken silently, just to deliver", async () => {
+    await quinn.patch(`/api/conversations/${chat}/prefs`, { muted: true });
+    const push = nextPush();
+    await pia.send(chat, "quietly");
+    const m = await push;
+    assert.deepEqual([m.data.silent, m.data.title, m.android.priority, m.notification], ["1", undefined, "normal", undefined]);
+    assert.ok(m.data.ack);
+    assert.equal(sent.filter((x) => x.data?.silent && !x.data.ack).length, 0);
+    await quinn.patch(`/api/conversations/${chat}/prefs`, { muted: false });
   });
 
   test("without Firebase set up the server says so and sends nothing", async () => {

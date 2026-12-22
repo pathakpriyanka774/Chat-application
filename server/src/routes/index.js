@@ -46,6 +46,9 @@ router.get("/auth/me", requireAuth, auth.me);
 router.get("/auth/socket-token", requireAuth, auth.socketTicket);
 router.post("/auth/password", requireAuth, authLimiter, validate(auth.passwordSchema), auth.changePassword);
 
+// A phone confirming a push arrived (its own signed receipt instead of a session)
+router.post("/push/delivered", limiter(1, 600, "Too many receipts"), validate(push.deliveredSchema), push.delivered);
+
 // Everything below needs a session
 router.use(requireAuth);
 

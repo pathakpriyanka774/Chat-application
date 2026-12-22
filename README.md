@@ -152,7 +152,9 @@ Hostinger's web and cloud plans don't accept WebSockets. Realtime falls back to 
 
 ### Push notifications (Android app)
 
-The Android app gets new messages and notifications through Firebase Cloud Messaging while it's closed or in the background. Every registered phone is pushed; while ChitChat is on screen, Android doesn't show the push and the app shows its own banner instead. Muted chats and thread replies don't push, as in the app itself.
+The Android app gets new messages and notifications through Firebase Cloud Messaging while it's closed or in the background. Every registered phone is pushed; while ChitChat is on screen, the app shows its own banner instead.
+
+From app version 1.5.0 a push wakes the app's own service even when the app is closed. The service shows the notification and sends back the signed receipt the push carries (`POST /api/push/delivered`), so the sender sees the message as delivered (two ticks) as soon as the phone has it, as in other chat apps. Muted chats and thread replies send a silent push that only confirms delivery. Older app versions get pushes that Android shows directly; their messages count as delivered when the app next connects.
 
 1. In the [Firebase console](https://console.firebase.google.com), open the project that holds the Android app (package `com.prooptivise.chitchat`).
 2. Go to *Project settings*, then *Service accounts*, and select *Generate new private key*. A JSON file downloads.
@@ -296,7 +298,8 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | GET / POST / DELETE | `/organization/requests`, `/organization/requests/:userId` | Requests to join; let someone in or decline (owner) |
 | POST / DELETE | `/organization/code`, `/organization/people/:userId` | New invite code, remove someone (owner) |
 | GET / DELETE | `/notifications`, `/notifications/:id` | My notifications with the unseen count; remove one, or all that don't wait for an answer |
-| POST / DELETE | `/push/token` | Register this phone for push notifications (`{ token, sound }`; answers whether the server sends pushes), or stop |
+| POST / DELETE | `/push/token` | Register this phone for push notifications (`{ token, sound, format }`; answers whether the server sends pushes), or stop |
+| POST | `/push/delivered` | A phone confirms a push arrived (`{ ack }`, the signed receipt from the push; no session needed) |
 | POST | `/notifications/seen` | Mark everything seen (the badge clears on all my devices) |
 | POST | `/uploads` | Upload one file (`file` field), returns an attachment descriptor |
 | GET | `/conversations` | My conversations with unread counts |

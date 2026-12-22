@@ -3,7 +3,7 @@ import { Conversation } from "../models/Conversation.js";
 import { Message } from "../models/Message.js";
 import { PUBLIC_USER_FIELDS } from "../models/User.js";
 import { UPLOAD_URL_RE } from "../middleware/upload.js";
-import { pushLater } from "./push.js";
+import { deliveryAck, pushLater, readDeliveryAck } from "./push.js";
 import { filesExist } from "./storage.js";
 import { emitToConversation, onlineAmong } from "../socket/index.js";
 import { badRequest, conflict, extractLinks, isObjectId, notFound } from "../utils/http.js";
@@ -173,9 +173,8 @@ export async function createMessage({
   for (const r of receipts) emitToConversation(conversationId, "receipt", { conversationId, ...r });
   if (threadRoot) {
     emitToConversation(conversationId, "message:updated", await loadMessageDTO(threadRoot));
-  } else if (kind === "user") {
-    pushNewMessage(conv, dto);
   }
+  if (kind === "user") pushNewMessage(conv, dto);
   return dto;
 }
 
@@ -187,19 +186,39 @@ function pushPreview(m) {
   return { video: "Video", voice: "Voice message", audio: "Audio" }[a.kind] || "File";
 }
 
-/** Everyone in the chat who hasn't muted it. On a phone with ChitChat on screen, Android doesn't show it. */
+/**
+ * Every phone of everyone else in the chat. Each push carries a receipt the phone sends back
+ * on arrival, so the sender sees it delivered even while ChitChat is closed there. Muted chats
+ * and thread replies only deliver, silently. On screen, Android leaves it to the app.
+ */
 function pushNewMessage(conv, m) {
   const sender = String(m.sender?._id ?? m.sender);
-  const to = conv.participants.filter((p) => uidOf(p) !== sender && !p.muted).map(uidOf);
-  if (!to.length) return;
+  const people = conv.participants.filter((p) => uidOf(p) !== sender);
+  if (!people.length) return;
+  const quiet = new Set(people.filter((p) => p.muted).map(uidOf));
   const name = m.sender?.displayName || "Someone";
   const title = conv.type === "group" ? `${name} in ${conv.name || "a group"}` : name;
   const preview = pushPreview(m);
   const conversationId = String(conv._id);
-  pushLater(to, async (userId) => {
+  pushLater(people.map(uidOf), async (userId) => {
+    const data = { conversationId, ack: deliveryAck(userId, conversationId, m.createdAt) };
+    if (m.threadRoot || quiet.has(userId)) return { silent: true, tag: conversationId, data };
     const unread = await countUnread(conv, userId);
-    return { title, body: unread > 1 ? `${unread} new messages` : preview, tag: conversationId, data: { conversationId } };
+    return { title, body: unread > 1 ? `${unread} new messages` : preview, tag: conversationId, data };
   });
+}
+
+/** A phone got the push for a message: everything in that chat up to it reached that person. */
+export async function confirmDelivered(ack) {
+  const r = readDeliveryAck(ack);
+  if (!r) throw badRequest("This receipt isn't valid");
+  const me = oid(r.userId);
+  const res = await Conversation.updateOne(
+    { _id: oid(r.conversationId), "participants.user": me },
+    { $max: { "participants.$[me].lastDeliveredAt": r.at } },
+    { arrayFilters: [{ "me.user": me }] }
+  );
+  if (res.modifiedCount) emitToConversation(r.conversationId, "receipt", { conversationId: r.conversationId, userId: r.userId, lastDeliveredAt: r.at });
 }
 
 export function createSystemMessage(conv, actorId, text) {
