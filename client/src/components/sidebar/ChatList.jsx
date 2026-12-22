@@ -1,4 +1,4 @@
-import { Bell, BellOff, Building2, CheckCheck, EllipsisVertical, Moon, Pin, PinOff, Search, Settings, SquarePen, Sun, Trash2, UserPlus, Users } from "lucide-react";
+import { Bell, BellOff, Building2, CheckCheck, CircleFadingPlus, EllipsisVertical, Moon, Pin, PinOff, Search, Settings, SquarePen, Sun, Trash2, UserPlus, Users } from "lucide-react";
 import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api } from "../../lib/api";
@@ -16,6 +16,9 @@ import { Menu } from "../common/Popover";
 import { Receipt } from "../common/Receipt";
 import { NotificationsButton } from "./NotificationsPanel";
 import { PeoplePicker } from "./PeoplePicker";
+import { TypingDots } from "../common/TypingDots";
+import { MomentsBar } from "../moments/MomentsBar";
+import { useMoments } from "../../store/moments";
 
 const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) {
   const navigate = useNavigate();
@@ -52,6 +55,7 @@ const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) 
             {typingText ? (
               <span className="preview is-typing">
                 <span className="ellipsis">{typingText}</span>
+                <TypingDots small />
               </span>
             ) : (
               <span className="preview">
@@ -151,9 +155,9 @@ export function ChatList({ groupsOnly = false }) {
   const typingText = (c) => {
     const ids = Object.keys(typing[c._id] || {}).filter((id) => id !== me);
     if (!ids.length) return null;
-    if (c.type === "direct") return "typing…";
+    if (c.type === "direct") return "typing";
     const name = c.participants.find((p) => p.user._id === ids[0])?.user.displayName?.split(" ")[0] || "Someone";
-    return ids.length > 1 ? `${name} and ${ids.length - 1} more are typing…` : `${name} is typing…`;
+    return ids.length > 1 ? `${name} and ${ids.length - 1} more are typing` : `${name} is typing`;
   };
 
   const row = (c) => {
@@ -177,6 +181,7 @@ export function ChatList({ groupsOnly = false }) {
     const org = user?.organization;
     return [
       { icon: Users, label: "New group", onClick: () => setPicker("group") },
+      { icon: CircleFadingPlus, label: "New moment", onClick: () => useMoments.getState().compose() },
       unreadChats > 0 && {
         icon: CheckCheck,
         label: "Mark all as read",
@@ -257,6 +262,7 @@ export function ChatList({ groupsOnly = false }) {
       </div>
 
       <div className="side-scroll scroll">
+        {!groupsOnly && !q && activeFilter === "all" && <MomentsBar />}
         {!loaded ? (
           <ul className="chat-rows" aria-busy="true">
             {Array.from({ length: 7 }, (_, i) => (

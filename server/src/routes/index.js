@@ -4,6 +4,7 @@ import * as auth from "../controllers/auth.controller.js";
 import * as keys from "../controllers/keys.controller.js";
 import * as conversations from "../controllers/conversation.controller.js";
 import * as messages from "../controllers/message.controller.js";
+import * as moments from "../controllers/moment.controller.js";
 import * as notifications from "../controllers/notification.controller.js";
 import * as organizations from "../controllers/organization.controller.js";
 import * as pads from "../controllers/pad.controller.js";
@@ -68,6 +69,15 @@ router.post("/organization/requests/:userId", organizations.approve);
 router.delete("/organization/requests/:userId", organizations.decline);
 router.post("/organization/code", organizationLimiter, organizations.newCode);
 router.delete("/organization/people/:userId", organizations.removePerson);
+
+// Moments: a photo, video or a few words for a day
+const momentLimiter = perPerson(15, 60, "You're sharing moments too fast");
+router.get("/moments", validate(moments.listSchema, "query"), moments.list);
+router.get("/moments/audience", validate(moments.listSchema, "query"), moments.audience);
+router.post("/moments", momentLimiter, validate(moments.createSchema), moments.create);
+router.post("/moments/:id/seen", moments.seen);
+router.get("/moments/:id/views", moments.views);
+router.delete("/moments/:id", moments.remove);
 
 router.get("/notifications", notifications.list);
 router.post("/notifications/seen", notifications.markSeen);

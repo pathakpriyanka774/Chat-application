@@ -7,6 +7,8 @@
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { env } from "../config/env.js";
 import { PushToken } from "../models/PushToken.js";
 
@@ -21,6 +23,36 @@ let transport;
 let starting;
 let status = { on: false, problem: "FIREBASE_SERVICE_ACCOUNT isn't set on the server." };
 
+const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+/** The key's JSON, also when only its closing } was lost in copying (the most common slip). */
+function parseKey(text) {
+  for (const t of [text, `${text.trimEnd()}\n}`]) {
+    try {
+      return JSON.parse(t);
+    } catch {
+      // try the next
+    }
+  }
+  return null;
+}
+
+/** What's wrong with a pasted base64 value, in facts that give none of it away. */
+function base64Facts(value, decoded) {
+  const facts = [`it has ${value.length} characters`];
+  if (value.length % 4) facts.push("that count can't be whole base64, so characters were left out or added when copying");
+  const odd = [
+    [/\s/, "spaces or line breaks"],
+    [/["'`]/, "quotes"],
+    [/\\/, "backslashes"],
+    [/[^A-Za-z0-9+/=_\-\s"'`\\]/, "other characters that aren't base64"],
+  ].filter(([re]) => re.test(value));
+  if (odd.length) facts.push(`it contains ${odd.map(([, name]) => name).join(", ")}`);
+  const json = decoded.trimStart().startsWith("{");
+  facts.push(json ? "it decodes to JSON that's cut short or damaged" : "it doesn't decode to JSON at all");
+  return facts.join("; ");
+}
+
 /** Why a value isn't a usable key, in words that point at the fix. Never quotes the value: it's a secret. */
 class KeyProblem extends Error {}
 
@@ -28,21 +60,22 @@ function readServiceAccount(raw) {
   const value = raw.trim();
   const size = `(${value.length} characters; a service account key file is about 2,300)`;
   if (/^AIza[\w-]{20,}$/.test(value)) throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT holds an API key. The server needs the service account key instead. ${GET_KEY}`);
+  const file = value.length < 300 && [value, path.resolve(SERVER_ROOT, value)].find((f) => fs.existsSync(f) && fs.statSync(f).isFile());
   let text;
   if (value.startsWith("{")) text = value;
-  else if (value.length < 300 && fs.existsSync(value)) text = fs.readFileSync(value, "utf8");
-  else text = Buffer.from(value, "base64").toString("utf8");
-  let account;
-  try {
-    account = JSON.parse(text);
-  } catch {
+  else if (file) text = fs.readFileSync(file, "utf8");
+  else text = Buffer.from(value.replace(/^["'`]+|["'`]+$/g, ""), "base64").toString("utf8");
+  text = text.replace(/^\uFEFF/, ""); // some editors mark the start of a file
+  let account = parseKey(text);
+  if (!account) {
     if (value.startsWith("{") && value.length < 200) {
       throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT looks cut off at the end of the file's first line ${size}. The hosting panel probably kept only one line: paste the key as base64 instead (base64 -w0 key.json).`);
     }
     if (value.startsWith("{")) {
       throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT isn't valid JSON ${size}: the hosting panel may have changed its quotes or line breaks. Paste the key as base64 instead (base64 -w0 key.json).`);
     }
-    throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT is neither the key's JSON, nor base64 of it, nor the path to the file ${size}. ${GET_KEY}`);
+    if (file) throw new KeyProblem(`The file FIREBASE_SERVICE_ACCOUNT points to isn't valid JSON. ${GET_KEY}`);
+    throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT should be base64 of the key file, but ${base64Facts(value, text)}. Copy the whole base64 text again (it's one long line with nothing after it), or put the key file on the server and set its path instead.`);
   }
   if (account?.project_info || account?.client?.[0]?.client_info) {
     throw new KeyProblem(`FIREBASE_SERVICE_ACCOUNT holds google-services.json, which belongs in the Android app. The server needs the service account key instead. ${GET_KEY}`);

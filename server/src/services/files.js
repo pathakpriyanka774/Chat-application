@@ -1,6 +1,7 @@
 import { UPLOAD_URL_RE } from "../middleware/upload.js";
 import { Conversation } from "../models/Conversation.js";
 import { Message } from "../models/Message.js";
+import { Moment } from "../models/Moment.js";
 import { SavedItem } from "../models/SavedItem.js";
 import { User } from "../models/User.js";
 import { removeFile } from "./storage.js";
@@ -19,6 +20,7 @@ export async function removeUnusedFiles(urls) {
         SavedItem.distinct("file.url", { "file.url": { $in: candidates } }),
         Conversation.distinct("avatar", { avatar: { $in: candidates } }),
         User.distinct("avatar", { avatar: { $in: candidates } }),
+        Moment.distinct("media.url", { "media.url": { $in: candidates } }),
       ])
     ).flat()
   );

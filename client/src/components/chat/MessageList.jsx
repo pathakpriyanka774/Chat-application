@@ -6,6 +6,7 @@ import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
 import { useSelection } from "../../store/selection";
 import { UserAvatar } from "../common/Avatar";
+import { TypingDots } from "../common/TypingDots";
 import { MessageBubble } from "./MessageBubble";
 
 const GROUP_GAP = 5 * 60_000;
@@ -47,11 +48,20 @@ export function useParticipantNames(conv) {
   return useMemo(() => Object.fromEntries(conv.participants.map((p) => [p.user._id, p.user.displayName])), [signature]);
 }
 
+/** "Maya", "Maya and Kai", "Maya and 2 others". */
+function typists(users) {
+  const first = (u) => u.displayName?.split(" ")[0] || "Someone";
+  if (users.length === 1) return first(users[0]);
+  if (users.length === 2) return `${first(users[0])} and ${first(users[1])}`;
+  return `${first(users[0])} and ${users.length - 1} others`;
+}
+
 export function TypingBubble({ users, isGroup }) {
   if (!users.length) return null;
-  const label = users.length === 1 ? `${users[0].displayName} is typing` : `${users.length} people are typing`;
+  const who = typists(users);
+  const verb = users.length === 1 ? "is typing" : "are typing";
   return (
-    <div className={`msg in first last typing-row ${isGroup ? "has-avatar" : ""}`} aria-live="polite" aria-label={label}>
+    <div className={`msg in first last typing-row ${isGroup ? "has-avatar" : ""}`} role="status" aria-label={`${who} ${verb}`}>
       <div className="msg-body">
         <div className="msg-line">
           {isGroup && (
@@ -59,15 +69,15 @@ export function TypingBubble({ users, isGroup }) {
               <UserAvatar user={users[0]} size={32} />
             </div>
           )}
-          <div className="bubble typing-bubble">
-            <span className="typing">
-              <i />
-              <i />
-              <i />
-            </span>
+          <div className="typing-bubble">
+            <TypingDots />
           </div>
         </div>
-        {isGroup && <span className="typing-label">{label}</span>}
+        {isGroup && (
+          <span className="typing-label">
+            <b>{who}</b> {verb}
+          </span>
+        )}
       </div>
     </div>
   );

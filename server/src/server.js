@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import { connectDB, disconnectDB } from "./config/db.js";
 import { env } from "./config/env.js";
 import { ensureOrganizationIndexes } from "./services/organizations.js";
+import { startMomentSweeper } from "./services/moments.js";
 import { pushStatus } from "./services/push.js";
 import { initSocket } from "./socket/index.js";
 
@@ -14,6 +15,7 @@ async function main() {
 
   server.listen(env.port, () => console.log(`[http] ChitChat API listening on http://localhost:${env.port}`));
   pushStatus(); // logs whether push notifications work, at once rather than at the first message
+  startMomentSweeper(); // moments are deleted, with their files, once they're a day old
 
   let stopping = false;
   const shutdown = async (signal) => {

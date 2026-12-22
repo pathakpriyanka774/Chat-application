@@ -34,6 +34,8 @@ export function createApp() {
   app.use(cookieParser());
   // Notepad pages can be large; everything else is small. Only signed-in users may send them.
   app.use("/api/pads", requireAuth, express.json({ limit: "3200kb" }));
+  // A moment carries its key wrapped for each person who'll see it.
+  app.use("/api/moments", requireAuth, express.json({ limit: "800kb" }));
   app.use(express.json({ limit: "100kb" }));
 
   app.use("/api", routes);

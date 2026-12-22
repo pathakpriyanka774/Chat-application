@@ -1465,3 +1465,160 @@ describe("push notifications", () => {
     assert.deepEqual((await quinn.post("/api/push/token", { token: TOKEN })).body, { enabled: false });
   });
 });
+
+describe("moments", () => {
+  let mia, noa, olu, pip, sm, sn, imageMoment, textMoment;
+  const space = (ref) => `moment:${ref}`;
+  const opened = new Map(); // ref -> raw key, for checking what others can read
+
+  /** Share a moment the way the app does: its own key, wrapped for me and each person in `to`. */
+  const share = async (who, to, { kind = "text", payload = { t: "Hello from the beach", bg: 2 }, media, ref = e2ee.b64(e2ee.randomBytes(16)) } = {}) => {
+    const raw = e2ee.newConversationKey();
+    opened.set(ref, raw);
+    const key = await e2ee.importConversationKey(raw);
+    const keys = await Promise.all(
+      [who, ...to].map(async (c) => {
+        const { user, ...entry } = await e2ee.wrapConversationKey({ raw, convId: space(ref), epoch: 1, recipientId: c.id, recipientDhPub: c.identity.publicKeys.dh, signKey: who.identity.keys.sign });
+        return { recipient: c.id, ...entry };
+      })
+    );
+    const sealed = await e2ee.encryptMessage({ key, convId: space(ref), senderId: who.id, epoch: 1, payload, signKey: who.identity.keys.sign });
+    return who.post("/api/moments", { ref, kind, media, e2ee: sealed, keys });
+  };
+  /** Open a moment as `who` would: unwrap their key, decrypt, check the owner's signature. */
+  const view = async (who, m) => {
+    const key = await e2ee.unwrapConversationKey({ entry: m.key, convId: space(m.ref), epoch: 1, myId: who.id, myDhKey: who.identity.keys.dh, myDhPub: who.identity.publicKeys.dh, creatorSignPub: m.owner.publicKeys.sign });
+    const { payload, verified } = await e2ee.decryptMessage({ key, convId: space(m.ref), senderId: m.owner._id, e2ee: m.e2ee, senderSignPub: m.owner.publicKeys.sign });
+    assert.equal(verified, true);
+    return payload;
+  };
+
+  before(async () => {
+    [mia, noa, olu, pip] = [client(), client(), client(), client()];
+    await Promise.all([mia, noa, olu, pip].map((c, i) => c.register({ username: `momenter${i}`, email: `momenter${i}@test.dev` })));
+    const withNoa = (await mia.post("/api/conversations/direct", { userId: noa.id })).body.conversation._id;
+    await noa.send(withNoa, "hi Mia");
+    await mia.post("/api/conversations/direct", { userId: olu.id }); // opened, nothing said
+    [sm, sn] = [mia.socket(), noa.socket()];
+    await Promise.all([connected(sm), connected(sn)]);
+  });
+
+  test("they reach the people you chat with, nobody else", async () => {
+    const r = await mia.get("/api/moments/audience");
+    assert.deepEqual(r.body.users.map((u) => u._id), [noa.id]);
+    assert.ok(r.body.users[0].publicKeys.dh);
+    assert.equal((await share(mia, [noa, pip])).status, 403);
+    assert.equal((await share(mia, [olu])).status, 403);
+    assert.deepEqual((await noa.get("/api/moments/audience")).body.users.map((u) => u._id), [mia.id]); // and back
+  });
+
+  test("a new one shows up live, end to end encrypted, with only your own key", async () => {
+    const got = once(sn, "moment:new", (m) => m.owner._id === mia.id);
+    const r = await share(mia, [noa], { payload: { t: "Sunset at the pier", bg: 3 } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    textMoment = r.body.moment;
+    assert.equal(textMoment.viewCount, 0);
+    const live = await got;
+    assert.equal(live.key.recipient, noa.id);
+    assert.equal(live.seen, false);
+    assert.equal((await view(noa, live)).t, "Sunset at the pier");
+    assert.ok(Math.abs(new Date(live.expiresAt) - Date.now() - 86_400_000) < 60_000, "a day from now");
+
+    const feed = (await noa.get("/api/moments")).body.moments;
+    const fromMia = feed.filter((m) => m.owner._id === mia.id);
+    assert.equal(fromMia.length, 1);
+    assert.equal(fromMia[0].key.recipient, noa.id);
+    assert.equal("viewCount" in fromMia[0], false, "only the owner sees the count");
+    assert.deepEqual((await pip.get("/api/moments")).body.moments, []);
+    assert.deepEqual((await olu.get("/api/moments")).body.moments, []);
+
+    const { Moment } = await import("../src/models/Moment.js");
+    const stored = JSON.stringify(await Moment.findById(textMoment._id).lean());
+    assert.ok(!stored.includes("Sunset"), "the server holds ciphertext only");
+  });
+
+  test("a key can't be missing, repeated, or the text swapped for a file", async () => {
+    const r = await share(mia, [noa]);
+    const body = JSON.parse(JSON.stringify(r.body)); // just to have a valid one around
+    assert.equal(r.status, 201);
+    await mia.del(`/api/moments/${body.moment._id}`);
+    const sealed = body.moment.e2ee;
+    const own = await e2ee.wrapConversationKey({ raw: e2ee.newConversationKey(), convId: space("x"), epoch: 1, recipientId: noa.id, recipientDhPub: noa.identity.publicKeys.dh, signKey: mia.identity.keys.sign });
+    const entry = { recipient: noa.id, epk: own.epk, iv: own.iv, ct: own.ct, sig: own.sig };
+    assert.equal((await mia.post("/api/moments", { ref: "abc", kind: "text", e2ee: sealed, keys: [entry] })).status, 400, "own key missing");
+    assert.equal((await mia.post("/api/moments", { ref: "abc", kind: "text", e2ee: sealed, keys: [{ ...entry, recipient: mia.id }, { ...entry, recipient: mia.id }] })).status, 400, "repeated");
+    assert.equal((await mia.post("/api/moments", { ref: "abc", kind: "image", e2ee: sealed, keys: [{ ...entry, recipient: mia.id }] })).status, 400, "photo without file");
+    assert.equal(
+      (await mia.post("/api/moments", { ref: "abc", kind: "image", media: { url: `/uploads/${"a".repeat(32)}.bin`, size: 3 }, e2ee: sealed, keys: [{ ...entry, recipient: mia.id }] })).status,
+      400,
+      "file never uploaded"
+    );
+  });
+
+  test("seeing one tells its owner once; only they get the list of who saw it", async () => {
+    const seen = once(sm, "moment:seen", (e) => e.momentId === textMoment._id);
+    assert.equal((await noa.post(`/api/moments/${textMoment._id}/seen`)).status, 204);
+    const e = await seen;
+    assert.equal(e.viewCount, 1);
+    assert.equal(e.user._id, noa.id);
+    assert.equal((await noa.post(`/api/moments/${textMoment._id}/seen`)).status, 204); // again: no second view
+    assert.equal((await mia.post(`/api/moments/${textMoment._id}/seen`)).status, 204); // the owner's own look doesn't count
+    assert.equal((await pip.post(`/api/moments/${textMoment._id}/seen`)).status, 404);
+
+    const views = (await mia.get(`/api/moments/${textMoment._id}/views`)).body.views;
+    assert.deepEqual(views.map((v) => v.user._id), [noa.id]);
+    assert.equal((await noa.get(`/api/moments/${textMoment._id}/views`)).status, 404);
+    assert.equal((await noa.get("/api/moments")).body.moments.find((m) => m._id === textMoment._id).seen, true);
+    assert.equal((await mia.get("/api/moments")).body.moments.find((m) => m._id === textMoment._id).viewCount, 1);
+  });
+
+  test("a photo moment keeps its file encrypted; deleting it removes both, live", async () => {
+    const enc = await e2ee.encryptFile(new TextEncoder().encode("jpeg bytes"));
+    const form = new FormData();
+    form.append("kind", "image");
+    form.append("file", new Blob([enc.data], { type: "application/octet-stream" }), "blob");
+    const { url, size } = (await mia.post("/api/uploads", null, { form })).body.attachment;
+    const r = await share(mia, [noa], { kind: "image", media: { url, size }, payload: { c: "Lunch", f: { key: enc.key, iv: enc.iv, mime: "image/jpeg" } } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    imageMoment = r.body.moment;
+    const live = (await noa.get("/api/moments")).body.moments.find((m) => m._id === imageMoment._id);
+    const payload = await view(noa, live);
+    assert.equal(payload.c, "Lunch");
+    const file = new Uint8Array(await (await fetch(baseUrl + url, { headers: { cookie: noa.cookie } })).arrayBuffer());
+    assert.equal(new TextDecoder().decode(await e2ee.decryptFile(file, payload.f.key, payload.f.iv)), "jpeg bytes");
+
+    assert.equal((await noa.del(`/api/moments/${imageMoment._id}`)).status, 404, "not hers");
+    const removed = once(sn, "moment:removed", (e) => e.momentId === imageMoment._id);
+    assert.equal((await mia.del(`/api/moments/${imageMoment._id}`)).status, 204);
+    await removed;
+    assert.equal((await fetch(baseUrl + url, { headers: { cookie: noa.cookie } })).status, 404);
+    assert.equal((await noa.get("/api/moments")).body.moments.some((m) => m._id === imageMoment._id), false);
+  });
+
+  test("after a day they're hidden at once, then deleted from the database with their files", async () => {
+    const { Moment } = await import("../src/models/Moment.js");
+    const { sweepMoments } = await import("../src/services/moments.js");
+    const enc = await e2ee.encryptFile(new TextEncoder().encode("old clip"));
+    const form = new FormData();
+    form.append("kind", "video");
+    form.append("file", new Blob([enc.data], { type: "application/octet-stream" }), "blob");
+    const { url, size } = (await mia.post("/api/uploads", null, { form })).body.attachment;
+    const old = (await share(mia, [noa], { kind: "video", media: { url, size }, payload: { f: { key: enc.key, iv: enc.iv, mime: "video/mp4" } } })).body.moment;
+    await Moment.updateMany({ _id: { $in: [old._id, textMoment._id] } }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+
+    for (const who of [mia, noa]) {
+      const ids = (await who.get("/api/moments")).body.moments.map((m) => m._id);
+      assert.ok(!ids.includes(old._id) && !ids.includes(textMoment._id), "hidden as soon as the day is over");
+    }
+    assert.equal((await noa.post(`/api/moments/${old._id}/seen`)).status, 404);
+    assert.equal((await mia.get(`/api/moments/${old._id}/views`)).status, 404);
+    assert.ok((await sweepMoments()) >= 2);
+    assert.equal(await Moment.countDocuments({ _id: { $in: [old._id, textMoment._id] } }), 0);
+    assert.equal((await fetch(baseUrl + url, { headers: { cookie: mia.cookie } })).status, 404, "the file is gone too");
+  });
+
+  test("a side's moments stay on that side", async () => {
+    assert.equal((await mia.get("/api/moments?side=org")).status, 403); // not in an organization
+    assert.equal((await mia.get("/api/moments?side=nowhere")).status, 400);
+  });
+});

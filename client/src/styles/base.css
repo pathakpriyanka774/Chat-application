@@ -519,6 +519,27 @@ textarea.input {
   text-align: left;
   width: 100%;
   pointer-events: auto;
+  /* Swiped with a finger (Toasts.jsx): the page mustn't scroll or select text meanwhile */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+button.toast {
+  cursor: pointer;
+}
+.toast:active {
+  cursor: grabbing;
+}
+.toast.is-leaving {
+  pointer-events: none;
+  animation: toast-out 200ms var(--ease) forwards;
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.97);
+  }
 }
 /* In the dark theme the panels are the page itself: a shade lighter reads as on top of it. */
 [data-theme="dark"] .toast {

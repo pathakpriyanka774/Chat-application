@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Lightbox } from "../components/common/Lightbox";
+import { MomentComposer } from "../components/moments/MomentComposer";
+import { MomentViewer } from "../components/moments/MomentViewer";
 import { NavRail } from "../components/NavRail";
 import { SideSwitch } from "../components/org/SideSwitch";
 import { WaitingRoom } from "../components/org/WaitingRoom";
@@ -20,6 +22,7 @@ import { useRealtime } from "../hooks/useRealtime";
 import { hasBothSides, isWaiting, sideOfConv } from "../lib/access";
 import { useAuth } from "../store/auth";
 import { useChat, wasRemoved } from "../store/chat";
+import { useMoments } from "../store/moments";
 import { useNotifications } from "../store/notifications";
 import { usePads } from "../store/pads";
 import { toast } from "../store/toast";
@@ -28,6 +31,7 @@ import "../styles/app.css";
 import "../styles/chat.css";
 import "../styles/panel.css";
 import "../styles/saved.css";
+import "../styles/moments.css";
 import "../styles/pad.css";
 
 /** Sections that differ between the public side and the organization. */
@@ -72,6 +76,7 @@ export default function ChatApp() {
       .then(() => useChat.getState().preloadRecent())
       .catch((err) => toast.error("Couldn't load your chats", err.message));
     useNotifications.getState().load().catch(() => {});
+    useMoments.getState().load(useAuth.getState().user);
   }, [waiting, orgId]);
 
   // A chat opened from the other side (a notification, a link) brings its side along.
@@ -132,6 +137,8 @@ export default function ChatApp() {
         </>
       )}
       <Lightbox />
+      <MomentViewer />
+      <MomentComposer />
     </div>
   );
 }

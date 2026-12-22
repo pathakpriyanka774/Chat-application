@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 import * as e2ee from "../lib/e2ee";
 import { pushToken } from "../lib/push";
 import { disconnectSocket } from "../lib/socket";
+import { useMoments } from "./moments";
 import { useNotifications } from "./notifications";
 import { useTrust } from "./trust";
 import { useUI } from "./ui";
@@ -11,6 +12,7 @@ import { useUI } from "./ui";
 function freshStart() {
   useUI.getState().resetView();
   useNotifications.getState().reset();
+  useMoments.getState().reset();
 }
 
 /**

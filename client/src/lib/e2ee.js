@@ -407,3 +407,79 @@ export async function openPadEnvelope(ref, key, kind, { by, signPub, e2ee }) {
 
 export const toBase64 = core.b64;
 export const fromBase64 = core.unb64;
+
+/* ------------------------------------------------------------- moments */
+// Each moment has its own key, wrapped for its owner and for each person who may see it.
+// The text, caption, colours and the file's key travel inside the owner's signed envelope.
+const momentSpace = (ref) => `moment:${ref}`;
+const MOMENT_EPOCH = 1;
+const openedMoments = new Map(); // moment id -> Promise<payload>
+
+/** Encrypt a moment's `payload` for me and `users`. Returns { ref, e2ee, keys } as POST /moments takes them. */
+export async function sealMoment(payload, users) {
+  const ref = core.b64(core.randomBytes(16));
+  const raw = core.newConversationKey();
+  const key = await core.importConversationKey(raw);
+  const people = [{ _id: me.id, publicKeys: me.publicKeys }, ...users.filter((u) => u._id !== me.id && u.publicKeys?.dh)];
+  const keys = await Promise.all(
+    people.map(async (u) => {
+      const { epk, iv, ct, sig } = await core.wrapConversationKey({
+        raw,
+        convId: momentSpace(ref),
+        epoch: MOMENT_EPOCH,
+        recipientId: u._id,
+        recipientDhPub: u.publicKeys.dh,
+        signKey: me.keys.sign,
+      });
+      return { recipient: u._id, epk, iv, ct, sig };
+    })
+  );
+  const e2ee = await core.encryptMessage({ key, convId: momentSpace(ref), senderId: me.id, epoch: MOMENT_EPOCH, payload, signKey: me.keys.sign });
+  return { ref, e2ee, keys };
+}
+
+/** What's in a moment, once: throws unless my key opens it and its owner signed it. */
+export function openMoment(m) {
+  let p = openedMoments.get(m._id);
+  if (!p) {
+    p = (async () => {
+      if (!m.key) throw new Error("This moment wasn't shared with you");
+      const key = await core.unwrapConversationKey({
+        entry: m.key,
+        convId: momentSpace(m.ref),
+        epoch: MOMENT_EPOCH,
+        myId: me.id,
+        myDhKey: me.keys.dh,
+        myDhPub: me.publicKeys.dh,
+        creatorSignPub: m.owner.publicKeys?.sign,
+      });
+      const { payload, verified } = await core.decryptMessage({
+        key,
+        convId: momentSpace(m.ref),
+        senderId: m.owner._id,
+        e2ee: m.e2ee,
+        senderSignPub: m.owner.publicKeys?.sign,
+      });
+      if (!verified) throw new Error("This moment's signature is invalid");
+      return payload;
+    })();
+    openedMoments.set(m._id, p);
+    p.catch(() => openedMoments.delete(m._id));
+  }
+  return p;
+}
+
+/** The moment's photo or video as an attachment fileUrl() can show. */
+export const momentFile = (m, payload) =>
+  m.media && payload?.f ? { kind: m.kind, url: m.media.url, size: m.media.size, key: payload.f.key, iv: payload.f.iv, mime: payload.f.mime, name: "moment" } : null;
+
+/** Forget a moment that's gone, and the decrypted copy of its file. */
+export function forgetMoment(m) {
+  openedMoments.delete(m._id);
+  const url = m.media?.url;
+  if (!url) return;
+  const local = resolvedUrls.get(url);
+  if (local) URL.revokeObjectURL(local);
+  resolvedUrls.delete(url);
+  fileUrls.delete(url);
+}

@@ -1,0 +1,676 @@
+/* ==========================================================================
+   Moments: the row on Chats, the viewer and the composer.
+   The viewer and composer are dark in both themes, like any photo viewer.
+   ========================================================================== */
+
+:root {
+  --moment-a: #5b4cf0;
+  --moment-b: #c13cff;
+  --moment-night: rgb(9 8 20);
+}
+
+/* ---------- The row ---------- */
+.moments {
+  margin: 0 -10px 4px; /* to the edges of the list, so it scrolls edge to edge */
+  border-bottom: 1px solid var(--line);
+}
+.moments-row {
+  list-style: none;
+  margin: 0;
+  padding: 4px 14px 12px;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+}
+.moments-row::-webkit-scrollbar {
+  display: none;
+}
+.moment-tile {
+  position: relative;
+  flex: none;
+  width: 80px;
+  scroll-snap-align: start;
+}
+.moment-open {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 4px 0 2px;
+  border-radius: var(--r-sm);
+}
+.moment-open:focus-visible {
+  outline: 2px solid var(--iris);
+  outline-offset: 2px;
+}
+.moment-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-12);
+  font-weight: 500;
+  color: var(--text-2);
+}
+.moment-tile.is-new .moment-name,
+.moment-tile.is-mine .moment-name {
+  font-weight: 650;
+  color: var(--text);
+}
+.moment-add {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  margin-left: 14px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--iris);
+  color: #fff;
+  border: 2px solid var(--paper);
+  transition:
+    transform var(--fast) var(--ease),
+    background var(--fast);
+}
+.moment-add:hover {
+  background: var(--iris-hover);
+  transform: scale(1.08);
+}
+.moment-tile.is-mine .moment-open:not(:has(svg)) + .moment-add {
+  pointer-events: none; /* without moments the whole tile adds one */
+}
+
+/* Avatar in its ring of segments */
+.moment-ring {
+  position: relative;
+  width: var(--box);
+  height: var(--box);
+  display: grid;
+  place-items: center;
+}
+.moment-ring svg {
+  position: absolute;
+  inset: 0;
+}
+.moment-ring circle {
+  stroke-width: 2.5;
+}
+.moment-ring circle.is-seen {
+  stroke: var(--text-3);
+  opacity: 0.55;
+}
+.moment-open:hover .moment-ring .avatar {
+  transform: scale(0.96);
+}
+.moment-ring .avatar {
+  transition: transform var(--fast) var(--ease);
+}
+
+/* ---------- The viewer ---------- */
+.moment-viewer,
+.moment-composer {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #fff;
+  background: color-mix(in srgb, var(--moment-night) calc(96% - var(--pull, 0) * 60%), transparent);
+  overscroll-behavior: contain;
+}
+.moment-viewer[open],
+.moment-composer[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  animation: moment-in var(--med) var(--ease);
+}
+.moment-viewer::backdrop,
+.moment-composer::backdrop {
+  background: transparent;
+}
+@keyframes moment-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+/* A phone-shaped stage on large screens, the whole screen on phones */
+.mv-stage,
+.mc-stage {
+  position: relative;
+  height: min(92dvh, 900px);
+  aspect-ratio: 9 / 16;
+  max-width: calc(100vw - 140px);
+  border-radius: 18px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.mv-media {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.mv-media > img:not(.mv-blur),
+.mv-media > video {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.mv-blur {
+  position: absolute;
+  inset: -40px;
+  width: calc(100% + 80px);
+  height: calc(100% + 80px);
+  object-fit: cover;
+  filter: blur(36px) brightness(0.55) saturate(1.2);
+}
+.mv-text,
+.mc-stage.is-text {
+  padding: 72px 28px;
+}
+.mv-text p {
+  margin: 0;
+  max-width: 100%;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.01em;
+}
+.mv-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 48px 20px calc(78px + env(safe-area-inset-bottom));
+  font-size: var(--fs-15);
+  line-height: 1.45;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.62));
+}
+.mv-error {
+  gap: 10px;
+  align-content: center;
+  color: rgba(255, 255, 255, 0.75);
+  background: #1b1a2b;
+}
+.mv-error p {
+  margin: 0;
+}
+.mv-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.22);
+  border-top-color: #fff;
+  animation: spin 0.8s linear infinite;
+}
+
+/* Bars and header */
+.mv-top {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: calc(10px + env(safe-area-inset-top)) 10px 28px;
+  background: linear-gradient(rgba(0, 0, 0, 0.5), transparent);
+}
+.mv-bars {
+  display: flex;
+  gap: 4px;
+  padding: 0 2px;
+}
+.mv-bars span {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.32);
+}
+.mv-bars i {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transform-origin: left;
+  transform: scaleX(var(--p, 0));
+}
+.mv-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding-left: 4px;
+}
+.mv-who {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.25;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.mv-who strong {
+  font-size: var(--fs-14);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mv-who time {
+  font-size: var(--fs-12);
+  opacity: 0.8;
+}
+.mv-btn {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+  transition: background var(--fast);
+}
+.mv-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.mv-btn:focus-visible,
+.mv-pill:focus-visible,
+.mv-step:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* Footer */
+.mv-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  padding: 16px 16px calc(18px + env(safe-area-inset-bottom));
+}
+.mv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: #fff;
+  background: rgba(20, 18, 40, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: background var(--fast);
+}
+.mv-pill:hover {
+  background: rgba(20, 18, 40, 0.68);
+}
+.mv-left {
+  font-weight: 500;
+  opacity: 0.7;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.mv-top,
+.mv-foot,
+.mv-caption,
+.mv-step {
+  transition: opacity var(--med) var(--ease);
+}
+.moment-viewer.is-held .mv-top,
+.moment-viewer.is-held .mv-foot,
+.moment-viewer.is-held .mv-caption,
+.moment-viewer.is-held .mv-step {
+  opacity: 0;
+}
+
+/* Step buttons beside the stage, for a mouse */
+.mv-step {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+.mv-step:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Who saw it */
+.mv-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 62%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px 20px 0 0;
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.35);
+  animation: sheet-up var(--med) var(--ease);
+  touch-action: pan-y;
+  user-select: text;
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+.mv-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 10px 8px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.mv-sheet-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-15);
+  color: var(--ink);
+}
+.mv-sheet ul {
+  list-style: none;
+  margin: 0;
+  padding: 6px 8px calc(12px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+.mv-sheet li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+}
+.mv-sheet li span {
+  display: grid;
+  line-height: 1.3;
+}
+.mv-sheet li strong {
+  font-size: var(--fs-14);
+}
+.mv-sheet li time {
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+.mv-sheet-note {
+  margin: 0;
+  padding: 18px 18px calc(22px + env(safe-area-inset-bottom));
+  color: var(--text-2);
+  font-size: var(--fs-14);
+  line-height: 1.5;
+}
+
+/* ---------- The composer ---------- */
+.moment-composer[open] {
+  flex-direction: column;
+  gap: 14px;
+}
+.mc-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: min(78dvh, 800px);
+  background: #15142a;
+  touch-action: auto;
+  user-select: auto;
+  -webkit-user-select: auto;
+  transition: background var(--med) var(--ease);
+}
+.mc-head {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: calc(10px + env(safe-area-inset-top)) 10px 10px;
+}
+.mc-head strong {
+  flex: 1;
+  font-size: var(--fs-15);
+}
+.mc-replace {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: #fff;
+  background: rgba(20, 18, 40, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.mc-replace:hover {
+  background: rgba(20, 18, 40, 0.75);
+}
+.mc-text {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  margin: 24px 0 8px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  letter-spacing: -0.01em;
+  caret-color: #fff;
+  /* centre short text vertically: the field grows from the middle */
+  align-content: center;
+}
+.mc-text::placeholder {
+  color: rgba(255, 255, 255, 0.6);
+}
+.mc-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+.mc-swatches button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  transition:
+    transform var(--fast) var(--ease),
+    border-color var(--fast);
+}
+.mc-swatches button:hover {
+  transform: scale(1.1);
+}
+.mc-swatches button[aria-checked="true"] {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.35);
+  transform: scale(1.12);
+}
+.mc-swatches button:focus-visible,
+.mc-pick:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.mc-media {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+.mc-media img,
+.mc-media video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.mc-caption {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  height: 46px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(20, 18, 40, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fff;
+  font: inherit;
+  font-size: var(--fs-15);
+  outline: 0;
+}
+.mc-caption:focus {
+  border-color: rgba(255, 255, 255, 0.7);
+}
+.mc-caption::placeholder {
+  color: rgba(255, 255, 255, 0.65);
+}
+.mc-pick {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 36px 28px;
+  border-radius: 18px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.35);
+  color: #fff;
+  transition:
+    background var(--fast),
+    border-color var(--fast);
+}
+.mc-pick:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.6);
+}
+.mc-pick span {
+  font-size: var(--fs-13);
+  opacity: 0.7;
+}
+.mc-progress {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 3px;
+  width: 100%;
+  transform-origin: left;
+  transform: scaleX(var(--p));
+  background: #fff;
+  transition: transform 160ms linear;
+}
+.mc-bar {
+  width: min(560px, calc(100vw - 24px));
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px 12px;
+}
+.mc-bar .segmented {
+  background: rgba(255, 255, 255, 0.1);
+}
+.mc-bar .segmented button {
+  color: rgba(255, 255, 255, 0.75);
+}
+.mc-bar .segmented button:hover {
+  color: #fff;
+}
+.mc-bar .segmented button[aria-selected="true"] {
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--moment-night);
+}
+.mc-hint {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.72);
+}
+.mc-bar > .segmented {
+  grid-column: 1 / -1;
+}
+
+/* ---------- Phones: the whole screen ---------- */
+@media (max-width: 767px) {
+  .moment-viewer[open] {
+    gap: 0;
+  }
+  .mv-stage {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    aspect-ratio: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .mv-step {
+    display: none;
+  }
+  .moment-composer[open] {
+    justify-content: flex-start;
+    gap: 0;
+  }
+  .mc-stage {
+    width: 100vw;
+    max-width: none;
+    height: auto;
+    flex: 1;
+    aspect-ratio: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .mc-bar {
+    width: 100%;
+    padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+    background: var(--moment-night);
+  }
+}
+@media (pointer: coarse) {
+  .mv-step {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moment-viewer[open],
+  .moment-composer[open],
+  .mv-sheet {
+    animation: none;
+  }
+  .mv-spinner {
+    animation-duration: 2s;
+  }
+}

@@ -17,6 +17,7 @@ import { ConversationAvatar } from "../common/Avatar";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { SelectionBar } from "./SelectionBar";
+import { TypingDots } from "../common/TypingDots";
 
 function useStatusLine(conv, me) {
   const online = useChat((s) => s.online);
@@ -25,13 +26,13 @@ function useStatusLine(conv, me) {
   const typers = Object.keys(typingMap || {}).filter((id) => id !== me);
   if (conv.type === "direct") {
     const peer = peerOf(conv, me);
-    if (typers.length) return { text: "typing…", tone: "accent" };
+    if (typers.length) return { text: "typing", tone: "accent", typing: true };
     if (online[peer?._id]) return { text: "Online", tone: "online" };
     return { text: formatLastSeen(lastSeen[peer?._id] || peer?.lastSeen) };
   }
   if (typers.length) {
     const name = conv.participants.find((p) => p.user._id === typers[0])?.user.displayName.split(" ")[0];
-    return { text: typers.length > 1 ? `${name} and ${typers.length - 1} more are typing…` : `${name} is typing…`, tone: "accent" };
+    return { text: typers.length > 1 ? `${name} and ${typers.length - 1} more are typing` : `${name} is typing`, tone: "accent", typing: true };
   }
   const n = conv.participants.length;
   const on = conv.participants.filter((p) => p.user._id === me || online[p.user._id]).length;
@@ -150,7 +151,10 @@ export function Conversation({ id }) {
           <ConversationAvatar conv={conv} peer={peer} size={44} online={conv.type === "direct" && Boolean(online[peer?._id])} />
           <span>
             <h2>{conversationTitle(conv, me)}</h2>
-            <small className={`status tone-${status.tone || "plain"}`}>{status.text}</small>
+            <small className={`status tone-${status.tone || "plain"}${status.typing ? " is-typing" : ""}`}>
+              {status.typing ? <span className="ellipsis">{status.text}</span> : status.text}
+              {status.typing && <TypingDots small />}
+            </small>
           </span>
         </button>
         <div inert={selecting} className="chat-head-actions">

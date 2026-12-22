@@ -6,6 +6,7 @@ import { connectSocket } from "../lib/socket";
 import { playSound } from "../lib/sound";
 import { useAuth } from "../store/auth";
 import { conversationTitle, useChat } from "../store/chat";
+import { useMoments } from "../store/moments";
 import { useNotifications } from "../store/notifications";
 import { padTitle, usePads } from "../store/pads";
 import { useSaved } from "../store/saved";
@@ -102,6 +103,7 @@ export function useRealtime() {
           chat().resync().catch(() => {});
           useSaved.getState().refresh();
           useNotifications.getState().load().catch(() => {});
+          useMoments.getState().load(useAuth.getState().user);
           if (chat().activeId) usePads.getState().load(chat().activeId).catch(() => {});
         }
         connectedBefore = true;
@@ -173,6 +175,9 @@ export function useRealtime() {
         announce(n);
       },
       "notification:updated": (n) => useNotifications.getState().update(n),
+      "moment:new": (m) => useMoments.getState().receive(m),
+      "moment:removed": ({ momentId }) => useMoments.getState().drop(momentId),
+      "moment:seen": (e) => useMoments.getState().seenBy(e),
       "notification:removed": ({ _id }) => useNotifications.getState().removed(_id),
       "notifications:seen": () => useNotifications.getState().seenAll(),
       "notifications:changed": () => useNotifications.getState().load().catch(() => {}),
