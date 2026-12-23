@@ -1,0 +1,345 @@
+/* Voice and video calls (components/call/CallScreen.jsx).
+   Always dark, in both themes: a call is watched in any light and the picture reads best on dark.
+   The one movement: contour rings spreading from the avatar while it rings. */
+
+.call-stage {
+  --call-bg: #15132b;
+  --call-text: #f1f0fb;
+  --call-text-2: #b3b0d3;
+  --call-btn: rgba(255, 255, 255, 0.12);
+  --call-btn-on: #f1f0fb;
+  --topo-color: rgba(146, 134, 255, 0.13);
+  --topo-size: 760px;
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  color: var(--call-text);
+  background: radial-gradient(120% 70% at 50% 30%, #262350 0%, var(--call-bg) 62%);
+  padding: max(14px, env(safe-area-inset-top)) 16px max(26px, env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+.call-stage[data-video] {
+  --topo-color: transparent;
+  background: #000;
+}
+
+/* Pictures */
+.call-remote {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+.call-self {
+  position: absolute;
+  z-index: 2;
+  right: 16px;
+  top: max(68px, calc(env(safe-area-inset-top) + 56px));
+  width: clamp(96px, 26vw, 200px);
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: var(--r-control);
+  background: #000;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+}
+@media (min-aspect-ratio: 1/1) {
+  .call-self {
+    aspect-ratio: 4 / 3;
+  }
+  .call-stage[data-video] .call-remote {
+    object-fit: contain;
+  }
+}
+video[data-mirror] {
+  transform: scaleX(-1);
+}
+/* Text over a picture stays readable */
+.call-stage[data-video]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.25) 18%, transparent 32%, transparent 68%, rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+}
+
+.call-top {
+  display: flex;
+  min-height: 44px;
+}
+.call-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--call-text);
+  background: transparent;
+}
+.call-icon:hover {
+  background: var(--call-btn);
+}
+
+/* Who, and how the call is going */
+.call-who {
+  align-self: start;
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  margin-top: clamp(24px, 9vh, 96px);
+  text-align: center;
+  min-width: 0;
+  max-width: min(520px, 100%);
+}
+.call-stage[data-video] .call-who {
+  margin-top: 0;
+}
+.call-who h2 {
+  color: inherit; /* not the app's heading ink: the stage is dark in both themes */
+  margin: 22px 0 4px;
+  font-size: var(--fs-28);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.call-stage[data-video] .call-who h2 {
+  margin-top: 0;
+  font-size: var(--fs-22);
+}
+.call-stage[data-video] .call-who {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.call-stage[data-video] .call-status {
+  color: var(--call-text);
+}
+.call-status {
+  margin: 0;
+  font-size: var(--fs-15);
+  color: var(--call-text-2);
+  font-variant-numeric: tabular-nums;
+}
+.call-stage[data-phase="ended"] .call-status {
+  color: var(--call-text);
+}
+.call-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+  min-height: 26px;
+}
+.call-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-12);
+  background: rgba(0, 0, 0, 0.32);
+  color: var(--call-text);
+}
+.call-chip.is-warn {
+  background: rgba(245, 158, 11, 0.9);
+  color: #1c1a33;
+}
+
+/* The avatar, with contour rings while it rings */
+.call-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+}
+.call-face > :not(.call-ring) {
+  position: relative;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.08);
+  border-radius: 50%;
+}
+.call-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(167, 157, 255, 0.55);
+  opacity: 0;
+  pointer-events: none;
+}
+.call-face[data-rings] .call-ring {
+  animation: call-ring 2.7s cubic-bezier(0.25, 0.6, 0.3, 1) infinite;
+}
+.call-face[data-rings] .call-ring:nth-child(2) {
+  animation-delay: 0.9s;
+}
+.call-face[data-rings] .call-ring:nth-child(3) {
+  animation-delay: 1.8s;
+}
+@keyframes call-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(2.3);
+    opacity: 0;
+  }
+}
+
+/* Buttons */
+.call-controls {
+  position: relative;
+  z-index: 3;
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 4vw, 22px);
+  padding: 12px clamp(12px, 3vw, 20px);
+  border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(14px);
+}
+.call-controls[hidden] {
+  display: none;
+}
+.call-controls.is-answer {
+  gap: clamp(64px, 24vw, 140px);
+  background: none;
+  backdrop-filter: none;
+  padding-bottom: clamp(8px, 4vh, 40px);
+}
+.call-btn {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  color: var(--call-text);
+  background: var(--call-btn);
+  transition: background var(--fast) var(--ease), transform var(--fast) var(--ease);
+}
+.call-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+.call-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.call-btn:disabled {
+  opacity: 0.4;
+}
+.call-btn[aria-pressed="true"] {
+  background: var(--call-btn-on);
+  color: #1c1a33;
+}
+.call-btn.is-danger {
+  background: var(--danger);
+  color: #fff;
+}
+.call-btn.is-danger:hover {
+  background: #d23b40;
+}
+.call-btn.is-answer {
+  background: var(--mint);
+  color: #fff;
+}
+.call-btn.is-answer:hover {
+  background: #19a87d;
+}
+.call-controls.is-answer .call-btn {
+  width: 68px;
+  height: 68px;
+}
+.call-labelled {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  font-size: var(--fs-13);
+  color: var(--call-text-2);
+}
+.call-stage :focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+/* Minimised: a bar over the app, clear of the tab bar and the message box */
+.call-pill {
+  position: fixed;
+  z-index: 85;
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 5px 5px 6px;
+  border-radius: var(--r-pill);
+  background: #15132b;
+  color: #f1f0fb;
+  box-shadow: var(--shadow-3);
+  max-width: calc(100vw - 24px);
+}
+.call-pill-back {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 10px 0 0;
+  color: inherit;
+  background: none;
+  text-align: left;
+}
+.call-pill-back span {
+  display: grid;
+  min-width: 0;
+}
+.call-pill-back strong {
+  font-size: var(--fs-13);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.call-pill-back small {
+  font-size: var(--fs-12);
+  color: #b3b0d3;
+  font-variant-numeric: tabular-nums;
+}
+.call-pill-end {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--danger);
+  color: #fff;
+}
+@media (min-width: 768px) {
+  /* At the foot of the chat list, away from the message box and its Send button */
+  .call-pill {
+    left: calc(var(--rail-w) + 28px);
+    bottom: 28px;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .call-face[data-rings] .call-ring {
+    animation: none;
+    opacity: 0.35;
+  }
+  .call-face[data-rings] .call-ring:nth-child(2) {
+    transform: scale(1.35);
+    opacity: 0.22;
+  }
+  .call-face[data-rings] .call-ring:nth-child(3) {
+    transform: scale(1.7);
+    opacity: 0.12;
+  }
+  .call-btn {
+    transition: none;
+  }
+}

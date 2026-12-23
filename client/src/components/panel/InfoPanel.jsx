@@ -8,6 +8,7 @@ import {
   FileText,
   Image as ImageIcon,
   Link2,
+  Mail,
   LoaderCircle,
   LogOut,
   Mic,
@@ -31,8 +32,9 @@ import { dragSource } from "../../lib/drag";
 import { formatLastSeen, formatListTime, hostOf, plural } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
 import { useMediaQuery, WIDE } from "../../hooks/useMediaQuery";
-import { sideOfConv } from "../../lib/access";
+import { sideOfConv, useClosedReason } from "../../lib/access";
 import { useAuth } from "../../store/auth";
+import { useCall } from "../../store/call";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
 import { sourceOf, useSaved } from "../../store/saved";
 import { toast } from "../../store/toast";
@@ -46,7 +48,43 @@ import { FileCard, VoicePlayer } from "../chat/Attachments";
 import { SaveButton } from "../saved/SaveButton";
 import { PeoplePicker } from "../sidebar/PeoplePicker";
 
-const callsSoon = () => toast.info("Calls are coming soon", "For now, send a voice message with the mic button.");
+/** Their phone and email, if they let me see them (Settings, Privacy on their side). */
+function ContactSection({ userId }) {
+  const [contact, setContact] = useState(null);
+  useEffect(() => {
+    let live = true;
+    api(`/users/${userId}`)
+      .then(({ user }) => live && setContact(user.contact || {}))
+      .catch(() => live && setContact({}));
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+  if (!contact?.phone && !contact?.email) return null;
+  return (
+    <section className="panel-section contact-section">
+      <h3 className="panel-label">Contact</h3>
+      {contact.phone && (
+        <a className="contact-link" href={`tel:${contact.phone}`}>
+          <Phone size={17} aria-hidden="true" />
+          <span>
+            <strong>{contact.phone}</strong>
+            <small>Phone</small>
+          </span>
+        </a>
+      )}
+      {contact.email && (
+        <a className="contact-link" href={`mailto:${contact.email}`}>
+          <Mail size={17} aria-hidden="true" />
+          <span>
+            <strong>{contact.email}</strong>
+            <small>Email</small>
+          </span>
+        </a>
+      )}
+    </section>
+  );
+}
 
 function Highlight({ text, query }) {
   const i = text.toLowerCase().indexOf(query.toLowerCase());
@@ -474,6 +512,7 @@ export function InfoPanel({ conversationId }) {
   const online = useChat((s) => s.online);
   const lastSeen = useChat((s) => s.lastSeen);
   const panel = useUI((s) => s.panel);
+  const closed = useClosedReason(conversationId);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(null);
@@ -552,14 +591,18 @@ export function InfoPanel({ conversationId }) {
             </>
           )}
           <div className="quick-actions">
-            <button onClick={callsSoon}>
-              <Phone size={18} />
-              Audio
-            </button>
-            <button onClick={callsSoon}>
-              <Video size={18} />
-              Video
-            </button>
+            {!isGroup && !closed && peer?._id && (
+              <>
+                <button onClick={() => useCall.getState().start({ conversationId, peer }, "audio")}>
+                  <Phone size={18} />
+                  Voice
+                </button>
+                <button onClick={() => useCall.getState().start({ conversationId, peer }, "video")}>
+                  <Video size={18} />
+                  Video
+                </button>
+              </>
+            )}
             <button onClick={() => useUI.getState().openPanel("search")} aria-pressed={panel === "search"}>
               <Search size={18} />
               Search
@@ -570,6 +613,8 @@ export function InfoPanel({ conversationId }) {
             </button>
           </div>
         </section>
+
+        {!isGroup && peer?._id && !searching && <ContactSection userId={peer._id} />}
 
         <SearchSection
           conv={conv}

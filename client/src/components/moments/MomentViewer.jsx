@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, Eye, Heart, ImageOff, MessageCircle, Pause, Play, SendHorizontal, Trash2, Volume2, VolumeX, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, Heart, ImageOff, MessageCircle, Music, Pause, Play, SendHorizontal, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useFileUrl } from "../../hooks/useFileUrl";
-import { fileUrl, momentFile, openMoment, openMomentComment } from "../../lib/e2ee";
+import { fileUrl, momentFile, momentMusicFile, openMoment, openMomentComment } from "../../lib/e2ee";
+import { streamUrl } from "../../lib/music";
 import { formatRelative, plural } from "../../lib/format";
 import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
@@ -44,9 +45,12 @@ function Viewer({ viewer }) {
   const stage = useRef(null);
   const bars = useRef(null);
   const video = useRef(null);
+  const audio = useRef(null); // a photo's or words' music
   const [at, setAt] = useState(() => startOf(viewer.ownerId, viewer.startId));
   const [restart, setRestart] = useState(0);
   const [ready, setReady] = useState(false);
+  const [length, setLength] = useState(SHOW_MS); // how long a photo or words stay: longer with music
+  const [tuned, setTuned] = useState(false); // this one has music
   const [held, setHeld] = useState(false);
   const [stopped, setStopped] = useState(false); // the pause button
   const [hidden, setHidden] = useState(document.hidden);
@@ -100,7 +104,11 @@ function Viewer({ viewer }) {
     else toOwner(1);
   }, [current, items, at.ownerId, toOwner]);
 
-  useEffect(() => setReady(false), [current?._id]);
+  useEffect(() => {
+    setReady(false);
+    setLength(SHOW_MS);
+    setTuned(false);
+  }, [current?._id]);
 
   // Seen once it's actually on screen.
   useEffect(() => {
@@ -110,12 +118,9 @@ function Viewer({ viewer }) {
   // The next one is fetched and decrypted meanwhile, so it opens at once.
   useEffect(() => {
     const after = items[index + 1];
-    if (!after?.media) return;
+    if (!after?.media && !after?.music) return;
     openMoment(after)
-      .then((p) => {
-        const f = momentFile(after, p);
-        return f && fileUrl(f);
-      })
+      .then((p) => Promise.all([momentFile(after, p), momentMusicFile(after, p)].filter(Boolean).map(fileUrl)))
       .catch(() => {});
   }, [items, index]);
 
@@ -138,7 +143,7 @@ function Viewer({ viewer }) {
         p = v.currentTime / length;
       } else {
         spent.current += t - last;
-        p = spent.current / SHOW_MS;
+        p = spent.current / length;
       }
       last = t;
       fill(index, Math.min(p, 1));
@@ -148,11 +153,23 @@ function Viewer({ viewer }) {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current, index, ready, paused, next, restart]);
+  }, [current, index, ready, paused, next, restart, length]);
 
   useEffect(() => {
     if (restart && video.current) video.current.currentTime = 0;
+    if (restart && audio.current) audio.current.currentTime = Number(audio.current.dataset.start) || 0;
   }, [restart]);
+  // The music plays and stops with the moment, like a video.
+  useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    if (paused || !ready) return a.pause();
+    a.play().catch(() => {
+      a.muted = true;
+      setMuted(true);
+      a.play().catch(() => {});
+    });
+  }, [paused, ready, current?._id]);
   useEffect(() => {
     const v = video.current;
     if (!v) return;
@@ -270,7 +287,19 @@ function Viewer({ viewer }) {
               <ChevronLeft size={22} />
             </button>
             <div className="mv-stage" ref={stage} onPointerDown={down} onPointerMove={move} onPointerUp={(e) => up(e)} onPointerCancel={(e) => up(e, true)}>
-              <MomentContent key={current._id} m={current} video={video} muted={muted} onReady={() => setReady(true)} onEnded={next} />
+              <MomentContent
+                key={current._id}
+                m={current}
+                video={video}
+                audio={audio}
+                muted={muted}
+                onReady={(info) => {
+                  if (info?.length) setLength(info.length);
+                  setTuned(Boolean(info?.music));
+                  setReady(true);
+                }}
+                onEnded={next}
+              />
 
               <div className="mv-top">
                 <div className="mv-bars" ref={bars} aria-hidden="true">
@@ -286,7 +315,7 @@ function Viewer({ viewer }) {
                     <strong>{mine ? "You" : owner.displayName}</strong>
                     <time dateTime={current.createdAt}>{formatRelative(current.createdAt)}</time>
                   </span>
-                  {current.kind === "video" && (
+                  {(current.kind === "video" || tuned) && (
                     <button className="mv-btn" onClick={() => setMuted((v) => !v)} aria-label={muted ? "Sound on" : "Sound off"}>
                       {muted ? <VolumeX size={20} /> : <Volume2 size={20} />}
                     </button>
@@ -350,8 +379,14 @@ function Viewer({ viewer }) {
   );
 }
 
-/** The picture, video or words. Calls onReady once there's something to look at. */
-function MomentContent({ m, video, muted, onReady, onEnded }) {
+const MAX_TUNE_SEC = 60;
+const WAIT_TUNE_MS = 5000; // music that's slow to come doesn't hold the moment up; it joins when it can
+
+/**
+ * The picture, video or words, and their music. Calls onReady once there's something to look
+ * at and the music can play: with { length } in ms when the music sets how long it stays.
+ */
+function MomentContent({ m, video, audio, muted, onReady, onEnded }) {
   const [payload, setPayload] = useState(null);
   const [error, setError] = useState(null);
   const ready = useRef(onReady);
@@ -372,9 +407,63 @@ function MomentContent({ m, video, muted, onReady, onEnded }) {
     enabled: Boolean(file),
   });
   const failed = error || fileError || (payload && m.kind !== "text" && !file);
+
+  // Music: a library track (by id, streamed through our server) or the part of the owner's own song.
+  const tune = payload && m.kind !== "video" && payload.m && (payload.m.s !== "lib" || /^\d{1,12}$/.test(String(payload.m.id))) ? payload.m : null;
+  const tuneFile = useMemo(() => (tune?.s === "song" ? momentMusicFile(m, payload) : null), [m, payload, tune]);
+  const { url: tuneUrl, error: tuneError } = useFileUrl(tuneFile, { enabled: Boolean(tuneFile) });
+  const tuneSrc = tune ? (tune.s === "lib" ? streamUrl(tune.id) : tuneUrl) : null;
+  const tuneStart = tune?.s === "lib" ? Math.max(0, Number(tune.start) || 0) : 0;
+  const tuneLength = tune ? Math.min(MAX_TUNE_SEC, Math.max(1, Number(tune.dur) || 15)) : 0;
+
+  const [seen, setSeen] = useState(false); // the picture or words are there
+  const [heard, setHeard] = useState(false); // the music can play, or there's none, or it isn't coming
   useEffect(() => {
-    if (failed || (payload && m.kind === "text")) ready.current(); // a broken one shows its notice for the usual time
-  }, [failed, payload, m.kind]);
+    if (payload && m.kind === "text") setSeen(true);
+  }, [payload, m.kind]);
+  useEffect(() => {
+    if (!payload) return;
+    if (!tune || tuneError) return setHeard(true);
+    const t = setTimeout(() => setHeard(true), WAIT_TUNE_MS);
+    return () => clearTimeout(t);
+  }, [payload, tune, tuneError]);
+  const told = useRef(false);
+  useEffect(() => {
+    if (told.current) return;
+    if (failed) ready.current({}); // a broken one shows its notice for the usual time
+    else if (seen && heard) ready.current({ music: Boolean(tune), length: tune ? tuneLength * 1000 : null });
+    else return;
+    told.current = true;
+  }, [failed, seen, heard, tune, tuneLength]);
+
+  const tuneEl = tuneSrc && (
+    <>
+      <audio
+        ref={(el) => {
+          if (el) audio.current = el;
+          else if (audio.current?.dataset.moment === m._id) audio.current = null;
+        }}
+        data-moment={m._id}
+        data-start={tuneStart}
+        src={tuneSrc}
+        preload="auto"
+        muted={muted}
+        onLoadedMetadata={(e) => {
+          if (tuneStart) e.currentTarget.currentTime = tuneStart;
+        }}
+        onCanPlay={(e) => Math.abs(e.currentTarget.currentTime - tuneStart) < 1.5 && setHeard(true)}
+        onSeeked={(e) => e.currentTarget.readyState >= 3 && setHeard(true)}
+        onError={() => setHeard(true)}
+      />
+      <p className="mv-music">
+        <Music size={14} aria-hidden="true" />
+        <span>
+          {tune.title}
+          {tune.artist && <small> · {tune.artist}</small>}
+        </span>
+      </p>
+    </>
+  );
 
   if (failed) {
     return (
@@ -395,6 +484,7 @@ function MomentContent({ m, video, muted, onReady, onEnded }) {
     return (
       <div className="mv-media mv-text" style={{ background: backgroundOf(payload.bg) }}>
         <p style={{ fontSize: textSize(payload.t) }}>{payload.t}</p>
+        {tuneEl}
       </div>
     );
   }
@@ -403,12 +493,13 @@ function MomentContent({ m, video, muted, onReady, onEnded }) {
       {m.kind === "image" ? (
         <>
           <img className="mv-blur" src={url} alt="" aria-hidden="true" draggable="false" />
-          <img src={url} alt={payload.c || "Photo"} draggable="false" onLoad={() => ready.current()} onError={() => ready.current()} />
+          <img src={url} alt={payload.c || "Photo"} draggable="false" onLoad={() => setSeen(true)} onError={() => setSeen(true)} />
         </>
       ) : (
-        <video ref={video} src={url} playsInline muted={muted} preload="auto" onLoadedData={() => ready.current()} onEnded={onEnded} />
+        <video ref={video} src={url} playsInline muted={muted} preload="auto" onLoadedData={() => setSeen(true)} onEnded={onEnded} />
       )}
       {payload.c && <p className="mv-caption">{payload.c}</p>}
+      {tuneEl}
     </div>
   );
 }

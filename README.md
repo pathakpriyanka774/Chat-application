@@ -24,13 +24,13 @@ Version 2.0 is a rebuild of the 2023 assessment project. The client, server, dat
 | Organizations and privacy | Sign up on your own (the default), ask to join an organization with its invite code, or create one. Its owner approves everyone who asks. A public account in an organization switches between **Public** and the organization with one tap; each side has its own chats, groups and contacts. An account made for an organization lives only there. Public accounts can be private ([details](#who-can-reach-whom)) |
 | Saved | A private, encrypted place for files, photos, videos, audio, links and notes. Choose Save on any message, use the bookmark in shared media, or drag things in from a chat or your computer. Drag them back onto a chat, or choose Send to chat. Items can have your own note, a collection and a pin, and link back to the original message |
 | Notepad | A page beside any chat where you type, draw or dictate. Private until you turn on **Show to…**; then it appears in the other person's chat window and follows you live. Let people edit, and you write on it together. Send it to the chat as a picture or text, or save a copy to Saved |
-| Moments | Share a photo, a video (up to 60 seconds) or a few words on a colour for 24 hours. A small button beside the **Chats** title shows the faces of people with moments and how many have something new; it opens a tray listing everyone's moments (with none anywhere it starts a new one). The Android app has a Moments tab and screen instead (see its README). Tap the sides to go back and forward, hold to pause, swipe down to close or sideways to the next person. Comment on someone's moment, send a heart or a quick emoji, or message them; comments go to the owner alone. Owners see who viewed and what they said, and can delete a moment early. After a day a moment disappears from every screen and is deleted from the database along with its file and comments. Encrypted end to end like messages |
+| Moments | Share a photo, a video (up to 60 seconds) or a few words on a colour for 24 hours. A small button beside the **Chats** title shows the faces of people with moments and how many have something new; it opens a tray listing everyone's moments (with none anywhere it starts a new one). The Android app has a Moments tab and screen instead (see its README). Tap the sides to go back and forward, hold to pause, swipe down to close or sideways to the next person. Comment on someone's moment, send a heart or a quick emoji, or message them; comments go to the owner alone. Owners see who viewed and what they said, and can delete a moment early. A photo or words can have music: a track from the free library (Jamendo, searchable in the app) or a song from your own device, of which you choose the 15 seconds that play. The moment then stays on screen for the music's length, and viewers can pause or mute it. After a day a moment disappears from every screen and is deleted from the database along with its file and comments. Encrypted end to end like messages |
+| Voice and video calls | One-to-one calls from a chat's header or details, the Calls list, or **Call back** on a call in the chat. Sound and picture go straight between the two devices (WebRTC), encrypted end to end; a relay helps where networks don't let them meet ([details](#calls)). Ringing on every device of the person called, and on their phone through a push while the app is closed; answering on one stops the others. Mute, camera on and off, front or back camera, speaker (Android), minimise to a bar and keep chatting. The other side sees when you're muted or your camera is off; a weak connection is shown and the camera asks for less until it's better. A dropped connection mends itself, and a call carries on when the server connection blinks. Each call leaves one line in the chat ("Video call (2:31)", "Missed voice call") and in Calls, which lists them newest first; remove one or clear the list for yourself |
+| Phone and email | Add a phone number (with its country code) and change your email in your profile. In Settings, Privacy, choose who sees each: **Everyone**, **Nobody** (the default) or **Selected** people. Those who may see them find them in the chat's details, as call and email links |
 | Info panel | Profile or group info, shared Media / Files / Links / Voice with counts, members, mute, pin, clear history |
 | Chat list | Shows a chat once someone has written in it, from either side; opening a contact and leaving without writing adds nothing. Groups appear as soon as they're made. The app opens on Chats after every sign-in. The ⋮ menu at the top holds New group, New moment, Mark all as read, your organization, the theme and Settings (on phones Settings is reached only from there, not from the bottom bar) |
 | Notifications | A bell at the top of Chats collects what happens outside your chats: join requests (let people in or decline right there), being let in, declined or removed, becoming an organization's owner, being added to or removed from a group, made its admin, a group or chat deleted, and requests to edit your notepad (allow right there). The server keeps them for three months, so nothing is missed while you're away; the badge clears on every device once you've looked. New messages stay in the chat list, with in-app toasts, optional sound and desktop notifications, and per-chat mute |
 | Appearance | Light, dark or system theme; responsive from phone to ultrawide |
-
-Voice and video **calls are not implemented yet**. The buttons are in place and say so.
 
 ## Architecture
 
@@ -51,6 +51,7 @@ Browser (React 19 + Vite)                    Server (Node 22+, Express 5)       
 - **Notepads are [Yjs](https://github.com/yjs/yjs) documents.** Each change is encrypted in the browser, stored as the next numbered entry (`pad_updates`), and passed on to everyone who has the page open. Changes made at the same time, or offline, combine without conflicts. Every 100 changes, a client replaces them with one merged entry. Carets and half-drawn strokes travel over the socket and are never stored. The server decides who may read and write.
 - **The API is always same-origin for the browser.** In development, Vite proxies `/api` and `/uploads`. On Vercel, rewrites forward them to Render. When everything runs on one server, it serves `client/dist` itself. The session cookie therefore always belongs to the site you're on.
 - **The socket gets a two-minute ticket.** The client calls `GET /api/auth/socket-token`, which returns a ticket and, when the API lives on another host, its address. The browser connects there directly, because WebSockets can't go through Vercel's proxy. Tickets only open sockets, and the REST API rejects them.
+- **Calls are set up over the socket and then leave it.** The server checks who may call whom, rings the other person's devices and phone, passes the two devices' connection offers to each other and keeps the log. Sound and picture then go between the devices ([details](#calls)).
 - **Uploads are stored in MongoDB (GridFS), not on disk.** Free hosts like Render wipe the disk on every restart, and the database already holds everything else. Files are streamed in and out, with byte ranges for seeking in audio and video.
 
 ### Project structure
@@ -66,13 +67,14 @@ Chat-application/
 │       │   ├── chat/           Conversation, MessageList, MessageBubble, Composer, Attachments, Reactions
 │       │   ├── panel/          InfoPanel, ThreadPanel
 │       │   ├── pad/            Notepad: PadPanel (list), PadEditor, PadSheet (text + ink), PadShare
-│       │   ├── moments/        MomentsDock (button + tray beside the Chats title), MomentsPanel (the Android app's Moments screen), MomentRing, MomentViewer, MomentComposer
-│       │   ├── sidebar/        ChatList, ContactsPanel, Calls/Settings/Profile, PeoplePicker
+│       │   ├── moments/        MomentsDock (button + tray beside the Chats title), MomentsPanel (the Android app's Moments screen), MomentRing, MomentViewer, MomentComposer, MusicPicker (music and the part that plays)
+│       │   ├── call/           CallScreen (ringing, the call, minimised bar)
+│       │   ├── sidebar/        ChatList, ContactsPanel, CallsPanel, Settings/Profile, PrivacySection, PeoplePicker
 │       │   └── common/         Avatar, Modal, Popover/Menu, Toasts, Lightbox, EmojiPicker (lazy)
 │       ├── hooks/              useRealtime (socket → stores), useVoiceRecorder, useMediaQuery
-│       ├── lib/                api, socket, formatting, media, receipts, previews, platform (the Android build flag)
+│       ├── lib/                api, socket, rtc (a call's connection), ringtone, call-device (what the phone adds), formatting, media, receipts, previews, platform (the Android build flag)
 │       ├── pages/              AuthPage, ChatApp
-│       ├── store/              auth, chat, ui, toast (zustand)
+│       ├── store/              auth, chat, call, ui, toast (zustand)
 │       └── styles/             tokens, base, app, chat, panel, auth
 ├── render.yaml                 Render Blueprint for the server
 └── server/
@@ -82,7 +84,7 @@ Chat-application/
     │   ├── middleware/         auth, validate (zod), upload, error
     │   ├── controllers/        auth, user, conversation, message, upload
     │   ├── services/           chat.service (create/broadcast), serialize (DTOs)
-    │   ├── socket/             Socket.IO: auth, rooms, presence, typing, read
+    │   ├── socket/             Socket.IO: auth, rooms, presence, typing, read; calls.js (ringing and call setup)
     │   ├── routes/             all REST routes in one file
     │   ├── app.js / server.js
     ├── scripts/                seed.js (demo data), migrate-legacy.js, import-disk-uploads.js
@@ -147,6 +149,8 @@ Example: the client on `https://chat.example.com` and the API on `https://chatap
    - `JWT_SECRET`: a long random string.
    - `CLIENT_ORIGIN=https://chat.example.com`
    - `FIREBASE_SERVICE_ACCOUNT` (optional): turns on push notifications for the Android app. See [Push notifications](#push-notifications-android-app).
+   - `TURN_URLS` with `TURN_USERNAME` and `TURN_CREDENTIAL`, or with `TURN_SECRET` (optional): a relay for calls between networks that can't reach each other directly. See [Calls](#calls).
+   - `JAMENDO_CLIENT_ID` (optional): turns on the free music library for moments. Create a free account at [devportal.jamendo.com](https://devportal.jamendo.com), create an app, and copy its Client ID. Without it the library says it isn't set up, and music on moments can only come from people's own devices.
    Then open `https://chatapi.example.com/api/health`. It should return `{"ok":true}`.
 2. **Client.** Build with `VITE_API_TARGET=https://chatapi.example.com`, either in `client/.env` or as a build variable in hPanel, and publish `client/dist`, including the hidden `.htaccess` file. The address is fixed at build time, so rebuild after changing it.
 
@@ -181,7 +185,7 @@ npm test                                         # uses mongodb://127.0.0.1:2701
 TEST_MONGO_URL=mongodb://host:port npm test      # or another MongoDB
 ```
 
-The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, saved items, notepads, moments (including the deletion a day later), notifications, push notifications, pagination, uploads and group admin rules. It also checks the encryption: the database holds only ciphertext, plaintext and stale keys are refused, keys rotate when members change, and every signature verifies.
+The suite boots the real app on a random port with a throwaway database. It covers auth, permissions, calls (ringing every device, answering on one, offers reaching only that device, busy, missed, declined from a phone's notification, coming back after a dropped connection, the call list), phone and email privacy, realtime delivery, receipts, typing, replies, reactions, edits, pins, threads, saved items, notepads, moments (including the deletion a day later), notifications, push notifications, pagination, uploads and group admin rules. It also checks the encryption: the database holds only ciphertext, plaintext and stale keys are refused, keys rotate when members change, and every signature verifies.
 
 ## Migrating from the 2023 version
 
@@ -210,6 +214,24 @@ ChitChat has a public side and organizations. Every chat and group belongs to on
 - **Leaving an organization**, or being removed, also means leaving its groups. Its chats become read-only. An account made for the organization becomes a public one.
 - **Accounts from before** this model that were in an organization are moved to "made for it", and their chats with each other inside it, when the server starts. Nothing is deleted.
 - The server enforces all of this in `server/src/services/access.js`; the clients only hide what wouldn't work.
+
+## Calls
+
+One-to-one voice and video calls, in the web app and the Android app.
+
+**How a call is made.** The caller's app asks the server over the socket (`call:invite`). The server checks that the two have a one-to-one chat they can still write in and that neither is on another call, rings every open device of the other person (`call:incoming`), and pushes their phone. The first device to answer gets the call; the others stop ringing. The two devices then exchange connection offers (SDP and ICE candidates) through the server, which passes them on to that one device and stores nothing of them. From then on sound and picture go directly between the devices with WebRTC, encrypted end to end by WebRTC itself (DTLS-SRTP). The server writes a log (who, when, how it ended, how long) and one line in the chat. Calls ring for 45 seconds. If a device loses the server during a call, the call goes on and the device picks it up again when it reconnects; after 30 seconds away the call ends.
+
+**Finding a way between the devices.** Each device first learns its public address from a STUN server (Google's free ones by default, `STUN_URLS` to change). That's enough on most Wi-Fi and home connections. Some networks, often mobile data and strict office networks, don't let two devices reach each other directly; then the call needs a **TURN relay**, which passes the call's encrypted packets along without being able to read them. Without one, those calls end with "Couldn't connect". To add one:
+
+- **Metered (free plan, simplest).** Sign up at [metered.ca](https://www.metered.ca/stun-turn), open *TURN Server* in the dashboard, and create a credential. Set on the server:
+  `TURN_URLS=turn:global.relay.metered.ca:80,turn:global.relay.metered.ca:443,turns:global.relay.metered.ca:443?transport=tcp`, `TURN_USERNAME=…`, `TURN_CREDENTIAL=…` (the values from the dashboard; use the server names it shows if they differ). The free plan has a monthly data allowance.
+- **Your own [coturn](https://github.com/coturn/coturn)** on a VPS with a public IP. In `turnserver.conf` set `use-auth-secret`, `static-auth-secret=<a long random string>`, `realm=<your domain>`, and a certificate for `turns:`. Open UDP and TCP 3478, TCP 5349 and the relay port range (49152–65535 UDP by default). Then set `TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349` and `TURN_SECRET=<the same string>`. Each person then gets a password that works for six hours.
+
+Restart the server after changing these. `GET /api/calls` answers `relay: true` when a relay is set.
+
+**On Android** a call rings full screen with the phone's ringtone, also while ChitChat is closed, with Answer and Decline; Decline works without opening the app. During a call a notification with Hang up keeps it going in the background, a voice call uses the earpiece and turns the screen off at the ear, and the speaker can be switched. Android 14 and later ask once before an app may ring over the lock screen: Settings, Calls, **Ring over the lock screen**, Allow. Without it, calls show as a heads-up notification that still rings.
+
+**Not yet:** group calls, switching a voice call to video, and calls from the browser while the tab is closed (the web app rings while it's open; the Android app rings any time).
 
 ## End-to-end encryption
 
@@ -244,7 +266,9 @@ End-to-end encryption hides what you say, not that you said something. The serve
 - profiles: names, usernames, avatars and status (these aren't encrypted)
 - saved items: their type, file size, dates and whether they're pinned (titles, notes, collections and sources are encrypted)
 - notepads: which chat they belong to, who owns, sees and edits them, when, and roughly how much changed (titles, text and drawings are encrypted)
-- moments: who shared one, on which side, who may see it and who has, who commented and when, when it ends, and the file's size (the words, caption, colour, comments and the photo or video are encrypted)
+- moments: who shared one, on which side, who may see it and who has, who commented and when, when it ends, and the files' sizes (the words, caption, colour, comments, the photo or video, the part of someone's own song and which library track plays are encrypted)
+- calls: who called whom, when, voice or video, how it ended and how long it lasted. Not what was said or shown: sound and picture don't pass through the server
+- phone numbers and emails, and who each person lets see theirs (these aren't encrypted; the server shows them only to the people allowed)
 - notifications: who did what to whom (asked to join, added to a group…) with organization and group names, which are already visible to it
 
 Push notifications to the Android app pass through Google's Firebase. They carry the sender's name, the group's name and the kind of message ("New message", "Photo", "Voice message"), never what it says.
@@ -255,6 +279,8 @@ Push notifications to the Android app pass through Google's Firebase. They carry
 - **Saved copies outlive the chat.** If a chat or message is deleted for everyone, files and text someone put in Saved stay with them. A file is removed from storage once no message or saved item uses it.
 - **Dictation may leave the browser.** "Speak" in a notepad uses the browser's own speech recognition. Where that isn't available on the device, the browser sends the audio to its maker (Google for Chrome). ChitChat asks before the first use.
 - **Comments are private by the server's rule.** A comment is encrypted with the moment's key, which everyone who can see the moment holds; the server gives each comment only to the moment's owner.
+- **Library music is streamed from Jamendo.** Which track a moment plays is encrypted, but each viewer's app fetches its sound from Jamendo (through a redirect from the server, so a moment can only name a track, not an address). Jamendo sees that a viewer's device played that track, as it does for any listener. Music from someone's own song is uploaded encrypted like a photo, and only the 15 seconds they chose leave their device.
+- **A direct call shows your network address to the other person.** To connect directly, the two devices learn each other's IP addresses, as in most calling apps. A TURN relay, when used, also sees both addresses, never the call's content.
 - **A seen moment can be kept.** Like any photo shown on a screen, someone can screenshot it or save the decrypted file during its day. Deleting a moment removes it from the server and from screens that are open, not from copies already made.
 - **Access to a notepad is enforced by the server.** Someone who could once see a notepad keeps its key, so taking access back relies on the server no longer sending them the page.
 - **Search runs in your browser.** It decrypts the last 2,000 messages of the chat. The server-side search endpoint was removed.
@@ -298,12 +324,15 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | POST | `/auth/password` | Change password (new auth secret, salt and re-encrypted key vault) |
 | GET | `/keys` | My wrapped conversation keys, with their creators' signing keys |
 | GET / POST | `/conversations/:id/keys[?epoch]` | Fetch or publish a conversation key epoch (one signed copy per member) |
-| GET / PATCH | `/users`, `/users/me` | Search the people I can reach, update profile and privacy |
+| GET / PATCH | `/users`, `/users/me` | Search the people I can reach, update profile (name, about, photo, phone, email) and privacy (who sees the phone and email) |
+| GET | `/users/:id` | Someone's profile, with their phone and email only if they let me see them |
 | POST | `/organization`, `/organization/join`, `/organization/leave`, `/organization/request/cancel` | Create, ask to join with an invite code, leave, withdraw the request |
 | GET / POST / DELETE | `/organization/requests`, `/organization/requests/:userId` | Requests to join; let someone in or decline (owner) |
 | POST / DELETE | `/organization/code`, `/organization/people/:userId` | New invite code, remove someone (owner) |
 | GET / DELETE | `/notifications`, `/notifications/:id` | My notifications with the unseen count; remove one, or all that don't wait for an answer |
 | POST / DELETE | `/push/token` | Register this phone for push notifications (`{ token, sound, format }`; answers whether the server sends pushes), or stop |
+| GET / DELETE | `/calls[?before]`, `/calls/:id` | My calls, newest first (and whether a relay is set); remove one, or all, from my list |
+| POST | `/calls/decline` | Decline a call from the phone's ringing screen (`{ token }` from the call's push; no session needed) |
 | POST | `/push/delivered` | A phone confirms a push arrived (`{ ack }`, the signed receipt from the push; no session needed) |
 | POST | `/notifications/seen` | Mark everything seen (the badge clears on all my devices) |
 | POST | `/uploads` | Upload one file (`file` field), returns an attachment descriptor |
@@ -330,5 +359,6 @@ All routes are under `/api`. Everything except auth requires the session cookie.
 | POST | `/moments/:id/seen` | I watched it (its owner is told) |
 | GET / DELETE | `/moments/:id/views`, `/moments/:id` | Who saw mine; delete mine early |
 | POST / GET | `/moments/:id/comments` | Comment on someone's moment (encrypted, for its owner only); the comments on mine |
+| GET | `/music?q=`, `/music/:id/stream` | Free library tracks for moments (this week's popular ones without `q`); on to a track's sound at Jamendo |
 
 Socket events from the server: `message:new`, `message:updated`, `conversation:new|updated|removed`, `receipt`, `delivered:all`, `typing`, `presence`, `presence:init`, `user:updated`, `account:updated`, `moment:new|removed|seen|comment`. The client sends `typing` and `read`.

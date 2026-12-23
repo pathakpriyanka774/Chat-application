@@ -8,6 +8,7 @@ const SEEN = "chitchat-pads-seen";
 const myId = () => useAuth.getState().user?._id;
 const keys = new Map(); // pad id -> Promise<CryptoKey>
 const secrets = new Map(); // pad id -> raw key (base64url), to share my notepads with others
+const loadedWith = new Map(); // conversation id -> member count its notepads were last loaded with (loadOnce)
 
 export const padKey = (id) => keys.get(id) ?? Promise.reject(new Error("This notepad's key isn't available"));
 export const padTitle = (p) => p.title || "Untitled notepad";
@@ -62,9 +63,27 @@ export const usePads = create((set, get) => {
     seen: loadSeen(),
 
     reset() {
+      loadedWith.clear();
       keys.clear();
       secrets.clear();
       set({ byId: {}, status: {}, last: {}, asks: {} });
+    },
+
+    /**
+     * Opening a chat: load its notepads unless they're here already. Changes arrive live
+     * (pad:changed, pad:removed); a new member means keys to share, so that loads again,
+     * and after a reconnect everything does (stale()).
+     */
+    loadOnce(convId, members) {
+      if (loadedWith.get(convId) === members) return Promise.resolve(); // loaded, or loading now
+      loadedWith.set(convId, members);
+      return get().load(convId).catch((err) => {
+        loadedWith.delete(convId);
+        throw err;
+      });
+    },
+    stale() {
+      loadedWith.clear();
     },
 
     async load(convId) {

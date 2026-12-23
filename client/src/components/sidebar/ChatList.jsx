@@ -1,5 +1,5 @@
 import { Bell, BellOff, Bookmark, Building2, CheckCheck, CircleFadingPlus, EllipsisVertical, Moon, Pin, PinOff, Search, Settings, SquarePen, Sun, Trash2, UserPlus, Users } from "lucide-react";
-import { memo, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { memo, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api } from "../../lib/api";
 import { formatListTime } from "../../lib/format";
@@ -20,6 +20,18 @@ import { TypingDots } from "../common/TypingDots";
 import { ANDROID } from "../../lib/platform";
 import { useMoments } from "../../store/moments";
 import { MomentsDock } from "../moments/MomentsDock";
+
+/**
+ * Android: a finger resting on a chat (not scrolling past it) starts loading its messages, and so
+ * does the tap, before the chat is drawn. A scroll cancels the touch (pointercancel) within a few ms.
+ */
+let pressing = 0;
+function pressChat(e, id) {
+  if (e.pointerType !== "touch") return;
+  clearTimeout(pressing);
+  pressing = setTimeout(() => useChat.getState().prefetch(id), 60);
+  e.currentTarget.addEventListener("pointercancel", () => clearTimeout(pressing), { once: true });
+}
 
 const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) {
   const navigate = useNavigate();
@@ -44,7 +56,15 @@ const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) 
 
   return (
     <li className={`chat-item ${menu ? "menu-open" : ""}`}>
-      <button className="chat-row" aria-current={active ? "true" : undefined} onClick={() => navigate(`/c/${conv._id}`)}>
+      <button
+        className="chat-row"
+        aria-current={active ? "true" : undefined}
+        onPointerDown={ANDROID ? (e) => pressChat(e, conv._id) : undefined}
+        onClick={() => {
+          if (ANDROID) useChat.getState().prefetch(conv._id);
+          navigate(`/c/${conv._id}`);
+        }}
+      >
         <ConversationAvatar conv={conv} peer={peer} size={46} online={online} />
         <span className="chat-row-main">
           <span className="chat-row-top">
@@ -98,10 +118,13 @@ const ChatRow = memo(function ChatRow({ conv, me, active, online, typingText }) 
   );
 });
 
+const NOBODY = [];
+
 function usePeopleSearch(query, existingPeerIds, side) {
-  const [people, setPeople] = useState([]);
+  const [people, setPeople] = useState(NOBODY);
+  const short = query.trim().length < 2;
   useEffect(() => {
-    if (query.trim().length < 2) return setPeople([]);
+    if (short) return setPeople(NOBODY);
     const ctrl = new AbortController();
     const t = setTimeout(() => {
       api(`/users${api.qs({ search: query.trim(), limit: 8, side })}`, { signal: ctrl.signal })
@@ -112,11 +135,15 @@ function usePeopleSearch(query, existingPeerIds, side) {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [query, existingPeerIds, side]);
-  return people;
+  }, [query, short, existingPeerIds, side]);
+  return short ? NOBODY : people; // cleared words drop the results in the same frame as the list comes back
 }
 
-export function ChatList({ groupsOnly = false }) {
+/**
+ * `hidden`: kept in the page while another section shows (the Android app does this for Chats),
+ * so coming back shows the same list at once, scrolled where it was, instead of building it again.
+ */
+export function ChatList({ groupsOnly = false, hidden = false }) {
   const navigate = useNavigate();
   const { conversationId } = useParams();
   const me = useAuth((s) => s.user._id);
@@ -129,7 +156,19 @@ export function ChatList({ groupsOnly = false }) {
   const [query, setQuery] = useState("");
   const [picker, setPicker] = useState(null);
   const [more, setMore] = useState(null); // the ⋮ menu's button while it's open
-  const q = useDeferredValue(query.trim().toLowerCase());
+  // The list follows the words a moment later while typing; what it says about them follows the same words.
+  const shownQuery = useDeferredValue(query).trim();
+  const q = shownQuery.toLowerCase();
+  const scroller = useRef(null);
+  const scrolled = useRef(0);
+  useEffect(() => {
+    if (!hidden) return;
+    setQuery(""); // leaving Chats ends a search, as it did when the list was built again
+    setMore(null);
+  }, [hidden]);
+  useLayoutEffect(() => {
+    if (!hidden && scroller.current) scroller.current.scrollTop = scrolled.current; // before it's drawn
+  }, [hidden]);
   const activeFilter = groupsOnly ? "groups" : filter;
 
   const user = useAuth((s) => s.user);
@@ -216,7 +255,7 @@ export function ChatList({ groupsOnly = false }) {
   }
 
   return (
-    <div className="side">
+    <div className="side" hidden={hidden}>
       <header className="side-head">
         <h1>
           {groupsOnly ? "Groups" : "Chats"} {loaded && <span className="head-count">{groupsOnly ? list.length : all.length}</span>}
@@ -270,7 +309,7 @@ export function ChatList({ groupsOnly = false }) {
         )}
       </div>
 
-      <div className="side-scroll scroll">
+      <div className="side-scroll scroll" ref={scroller} onScroll={(e) => !hidden && (scrolled.current = e.currentTarget.scrollTop)}>
         {!loaded ? (
           <ul className="chat-rows" aria-busy="true">
             {Array.from({ length: 7 }, (_, i) => (
@@ -327,7 +366,7 @@ export function ChatList({ groupsOnly = false }) {
               <div className="empty">
                 {q ? (
                   <>
-                    <h3>No matches for “{query.trim()}”</h3>
+                    <h3>No matches for “{shownQuery}”</h3>
                     <p>Try a different name, or search for people to start a new chat.</p>
                   </>
                 ) : activeFilter === "unread" ? (

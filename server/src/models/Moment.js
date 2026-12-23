@@ -27,7 +27,9 @@ const wrappedKey = new mongoose.Schema(
 );
 
 /**
- * A photo, video or few words that people see for a day (a story, a status).
+ * A photo, video or few words that people see for a day (a story, a status). A photo or words
+ * can have music: a clip from the owner's own song, uploaded like the photo (`music`), or a
+ * track from the free music library, which is only named inside the encrypted part.
  *
  * It belongs to one side, like a chat: the public side or an organization. Everything in it
  * is encrypted in the owner's browser with the moment's own key, which is wrapped for each
@@ -51,7 +53,11 @@ const momentSchema = new mongoose.Schema(
       type: new mongoose.Schema({ url: { type: String, required: true }, size: { type: Number, min: 0 } }, { _id: false }),
       default: undefined,
     },
-    e2ee: { type: envelope, required: true }, // text, caption, colours, the file's key
+    music: {
+      type: new mongoose.Schema({ url: { type: String, required: true }, size: { type: Number, min: 0 } }, { _id: false }),
+      default: undefined,
+    },
+    e2ee: { type: envelope, required: true }, // text, caption, colours, the files' keys, the music's name and part
     keys: { type: [wrappedKey], default: [] },
     views: {
       type: [new mongoose.Schema({ user: { type: ObjectId, ref: "User", required: true }, at: { type: Date, default: Date.now } }, { _id: false })],

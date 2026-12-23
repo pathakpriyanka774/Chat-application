@@ -1,5 +1,9 @@
 import mongoose from "mongoose";
 
+/** Who can see a contact detail: everyone who can see my profile, no one, or the people I chose. */
+export const VISIBILITY = ["everyone", "nobody", "selected"];
+export const MAX_ALLOWED = 200;
+
 const userSchema = new mongoose.Schema(
   {
     username: {
@@ -32,6 +36,14 @@ const userSchema = new mongoose.Schema(
     pendingOrganization: { type: mongoose.Schema.Types.ObjectId, ref: "Organization", default: null, index: true },
     pendingSince: { type: Date, default: null },
     isPrivate: { type: Boolean, default: false },
+    // Optional phone number, international format (+15551234567). Who sees it and the email: `privacy`.
+    phone: { type: String, trim: true, maxlength: 20, default: "" },
+    privacy: {
+      phone: { type: String, enum: VISIBILITY, default: "nobody" },
+      phoneAllow: { type: [mongoose.Schema.Types.ObjectId], ref: "User", default: [] },
+      email: { type: String, enum: VISIBILITY, default: "nobody" },
+      emailAllow: { type: [mongoose.Schema.Types.ObjectId], ref: "User", default: [] },
+    },
     // Legacy (2023) fields: base64 SVG avatars from multiavatar
     isAvatarImageSet: { type: Boolean, select: false },
     avatarImage: { type: String, default: "" },
@@ -69,11 +81,28 @@ export function toSelfUser(u) {
   return {
     ...toPublicUser(u),
     email: u.email,
+    phone: u.phone || "",
+    privacy: {
+      phone: u.privacy?.phone || "nobody",
+      phoneAllow: (u.privacy?.phoneAllow || []).map(String),
+      email: u.privacy?.email || "nobody",
+      emailAllow: (u.privacy?.emailAllow || []).map(String),
+    },
     isPrivate: Boolean(u.isPrivate),
     createdAt: u.createdAt,
     kdf: u.kdf?.salt ? { salt: u.kdf.salt, iterations: u.kdf.iterations } : null,
     keyVault: u.keyVault?.ct ? { iv: u.keyVault.iv, ct: u.keyVault.ct } : null,
   };
+}
+
+/** The contact details `u` shows to `viewerId` (their own: all of them). */
+export function contactFor(u, viewerId) {
+  const mine = String(u._id) === String(viewerId);
+  const sees = (field) => {
+    const mode = u.privacy?.[field] || "nobody";
+    return mine || mode === "everyone" || (mode === "selected" && (u.privacy?.[`${field}Allow`] || []).some((id) => String(id) === String(viewerId)));
+  };
+  return { ...(u.phone && sees("phone") && { phone: u.phone }), ...(u.email && sees("email") && { email: u.email }) };
 }
 
 export const User = mongoose.model("User", userSchema, "users");

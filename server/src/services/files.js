@@ -21,6 +21,7 @@ export async function removeUnusedFiles(urls) {
         Conversation.distinct("avatar", { avatar: { $in: candidates } }),
         User.distinct("avatar", { avatar: { $in: candidates } }),
         Moment.distinct("media.url", { "media.url": { $in: candidates } }),
+        Moment.distinct("music.url", { "music.url": { $in: candidates } }),
       ])
     ).flat()
   );

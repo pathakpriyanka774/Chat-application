@@ -1,10 +1,44 @@
-import { ArrowLeft, Bell, ChevronRight, KeyRound, LoaderCircle, LogOut, Monitor, Moon, Palette, Sun, Keyboard } from "lucide-react";
-import { useState } from "react";
+import { ArrowLeft, Bell, ChevronRight, KeyRound, LoaderCircle, LogOut, Monitor, Moon, Palette, Phone, Sun, Keyboard } from "lucide-react";
+import { useEffect, useState } from "react";
+import { callDevice } from "../../lib/call-device";
 import { useAuth } from "../../store/auth";
 import { playSound } from "../../lib/sound";
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 import { UserAvatar } from "../common/Avatar";
+import { PrivacySection } from "./PrivacySection";
+
+/** Phones that need permission to show a call over the lock screen (Android 14 and later). */
+function LockScreenCalls() {
+  const [allowed, setAllowed] = useState(true);
+  useEffect(() => {
+    if (!callDevice.lockScreen) return;
+    const check = () => callDevice.lockScreen.allowed().then(setAllowed, () => {});
+    check();
+    // Back from Android's settings page: look again.
+    document.addEventListener("visibilitychange", check);
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
+  if (!callDevice.lockScreen) return null;
+  return (
+    <section>
+      <h2 className="side-label">
+        <Phone size={13} /> Calls
+      </h2>
+      <div className="setting-row">
+        <span>
+          <strong>Ring over the lock screen</strong>
+          <small>{allowed ? "On: calls show full screen, even when the phone is locked" : "Off: calls only show as a notification while the phone is locked"}</small>
+        </span>
+        {!allowed && (
+          <button className="btn btn-soft btn-sm" onClick={() => callDevice.lockScreen.open()}>
+            Allow
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
 
 function Toggle({ label, hint, checked, onChange }) {
   return (
@@ -98,7 +132,7 @@ export function SettingsPanel() {
                 ? `${user.organization.requests === 1 ? "1 person wants" : `${user.organization.requests} people want`} to join ${user.organization.name}`
                 : user.pending
                   ? `Waiting for ${user.pending.name} to let you in`
-                  : "Edit your name, photo, about and privacy"}
+                  : "Edit your name, photo, about, phone and email"}
             </small>
           </span>
           <ChevronRight size={19} aria-hidden="true" />
@@ -146,6 +180,8 @@ export function SettingsPanel() {
           )}
           <Toggle label="Desktop notifications" hint="Notify me when ChitChat is in the background" checked={notify.desktop} onChange={toggleDesktop} />
         </section>
+        <LockScreenCalls />
+        <PrivacySection />
         <section>
           <h2 className="side-label">
             <Keyboard size={13} /> Typing

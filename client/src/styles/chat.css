@@ -527,8 +527,14 @@
   display: block;
   width: min(340px, 62vw);
   max-width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9; /* a fixed frame (Attachments.jsx): the video fits inside it, nothing moves when it loads */
   border-radius: 14px;
   margin-bottom: 4px;
+}
+video.msg-video {
+  object-fit: contain;
+  background: #000;
 }
 
 /* Files */
@@ -967,6 +973,65 @@
   color: var(--text);
 }
 
+/* A call in the timeline: on the caller's side, small, with "Call back" */
+.msg-call-row {
+  display: flex;
+  margin: 8px 0;
+}
+.msg-call-row.is-mine {
+  justify-content: flex-end;
+}
+.msg-call {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(360px, 85%);
+  padding: 9px 10px 9px 12px;
+  border-radius: var(--r-bubble);
+  background: var(--bubble-in);
+  box-shadow: var(--shadow-1);
+}
+.msg-call-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--iris-wash);
+  color: var(--iris-text);
+}
+.msg-call.is-missed .msg-call-icon {
+  background: var(--danger-wash);
+  color: var(--danger);
+}
+.msg-call-text {
+  display: grid;
+  min-width: 0;
+}
+.msg-call-text strong {
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.msg-call-text small {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+.msg-call-back {
+  margin-left: auto;
+  padding: 6px 10px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--iris-text);
+  background: transparent;
+  white-space: nowrap;
+}
+.msg-call-back:hover {
+  background: var(--iris-wash);
+}
+
 /* Typing: three dots ripple through the brand colour in a bubble that gently breathes,
    with a thought-trail of two small circles leading back to the person. */
 .typing-dots {
@@ -1379,9 +1444,9 @@ kbd {
     padding: 10px 8px;
     gap: 2px;
   }
-  .chat-head-actions .icon-btn[aria-label="Video call"],
-  .chat-head-actions .icon-btn[aria-label="Voice call"] {
-    display: none;
+  /* Five buttons beside the name (search, notepad, voice, video, details): a little narrower */
+  .chat-head-actions .icon-btn {
+    width: 34px;
   }
   .composer {
     padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
@@ -1417,7 +1482,6 @@ kbd {
 }
 span.msg-video.skeleton {
   display: block;
-  aspect-ratio: 16 / 9;
 }
 button.file-card {
   font: inherit;

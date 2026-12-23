@@ -2,7 +2,7 @@ import { LoaderCircle, Mic, Paperclip, Pencil, Reply, SendHorizontal, Smile, Tra
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { uploadEncrypted } from "../../lib/e2ee";
 import { fileExt, formatBytes, formatDuration } from "../../lib/format";
-import { analyseAudio, imageSize, isImageFile } from "../../lib/media";
+import { analyseAudio, imageSize, isImageFile, isVideoFile, videoSize } from "../../lib/media";
 import { messagePreview } from "../../lib/preview";
 import { emit } from "../../lib/socket";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder";
@@ -140,7 +140,7 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
     try {
       const [attachment, dims] = await Promise.all([
         uploadEncrypted(entry.file, { onProgress: (p) => update({ progress: p }), signal: entry.ctrl.signal }),
-        entry.image ? imageSize(entry.file) : {},
+        entry.image ? imageSize(entry.file) : isVideoFile(entry.file) ? videoSize(entry.file) : {},
       ]);
       update({ status: "done", attachment: { ...attachment, ...dims } });
     } catch (err) {

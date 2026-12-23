@@ -5,6 +5,7 @@ import { openConversation, openMessage, openMomentComment } from "../lib/e2ee";
 import { connectSocket } from "../lib/socket";
 import { playSound } from "../lib/sound";
 import { useAuth } from "../store/auth";
+import { callEvents, useCall } from "../store/call";
 import { conversationTitle, useChat } from "../store/chat";
 import { useMoments } from "../store/moments";
 import { useNotifications } from "../store/notifications";
@@ -98,12 +99,15 @@ export function useRealtime() {
     }
 
     const handlers = {
+      ...callEvents,
       connect: () => {
         if (connectedBefore) {
+          useCall.getState().reconnected(); // a call in progress is picked up again first
           chat().resync().catch(() => {});
           useSaved.getState().refresh();
           useNotifications.getState().load().catch(() => {});
           useMoments.getState().load(useAuth.getState().user);
+          usePads.getState().stale(); // anything may have changed while away: other chats load again when opened
           if (chat().activeId) usePads.getState().load(chat().activeId).catch(() => {});
         }
         connectedBefore = true;

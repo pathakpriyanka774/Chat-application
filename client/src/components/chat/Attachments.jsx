@@ -36,9 +36,20 @@ export function FileCard({ a, compact }) {
   );
 }
 
+/**
+ * A video keeps one frame from the first moment: shaped by the size stored when it was sent
+ * (16:9 for older ones), never by the video as it loads. Otherwise it changes height once its
+ * data arrives, and in a chat, which stays anchored at the bottom, everything above it jumps.
+ */
+const videoFrame = (a) => (a.width && a.height ? { aspectRatio: String(Math.min(16 / 9, Math.max(3 / 4, a.width / a.height))) } : undefined);
+
 function SecureVideo({ a }) {
   const { url } = useFileUrl(a);
-  return url ? <video className="msg-video" src={url} controls preload="metadata" /> : <span className="msg-video skeleton" aria-label="Loading video" />;
+  return url ? (
+    <video className="msg-video" style={videoFrame(a)} src={url} controls preload="metadata" />
+  ) : (
+    <span className="msg-video skeleton" style={videoFrame(a)} aria-label="Loading video" />
+  );
 }
 
 /** Lets an attachment be dragged to Saved. `source` says which message it's from. */

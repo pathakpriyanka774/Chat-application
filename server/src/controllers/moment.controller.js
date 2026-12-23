@@ -27,10 +27,12 @@ export const createSchema = z
     ref: b64url(64),
     kind: z.enum(["image", "video", "text"]),
     media: z.object({ url: z.string().regex(UPLOAD_URL_RE, "Invalid file"), size: z.number().int().min(0).max(1024 ** 3) }).optional(),
+    music: z.object({ url: z.string().regex(UPLOAD_URL_RE, "Invalid file"), size: z.number().int().min(0).max(1024 ** 3) }).optional(),
     e2ee: e2eeSchema.extend({ ct: b64url(40_000) }),
     keys: z.array(keyEntry).min(1).max(MAX_AUDIENCE),
   })
-  .refine((m) => (m.kind === "text") === !m.media, { message: "Photos and videos need their file; text moments have none" });
+  .refine((m) => (m.kind === "text") === !m.media, { message: "Photos and videos need their file; text moments have none" })
+  .refine((m) => !m.music || m.kind !== "video", { message: "A video has its own sound" });
 
 const now = () => new Date();
 
@@ -49,7 +51,7 @@ export async function audience(req, res) {
 /** POST /moments — share one for a day. Its key must be wrapped for me and only for my audience. */
 export async function create(req, res) {
   const me = req.userId;
-  const { side: chosen, ref, kind, media, e2ee, keys } = req.body;
+  const { side: chosen, ref, kind, media, music, e2ee, keys } = req.body;
   const organization = await sideOf(me, chosen);
   if ((await Moment.countDocuments({ owner: me, expiresAt: { $gt: now() } })) >= MAX_ACTIVE) {
     throw badRequest(`You can have up to ${MAX_ACTIVE} moments at a time. Delete one, or wait until one is a day old.`);
@@ -59,7 +61,8 @@ export async function create(req, res) {
   if (new Set(recipients).size !== recipients.length) throw badRequest("Each person needs exactly one key");
   if (!recipients.includes(String(me))) throw badRequest("Your own key is missing");
   if (recipients.some((r) => !allowed.has(r))) throw forbidden("Moments can only be shared with people you chat with");
-  if (media && !(await filesExist([media.url.slice("/uploads/".length)]))) throw badRequest("The file wasn't uploaded");
+  const files = [media, music].filter(Boolean).map((f) => f.url.slice("/uploads/".length));
+  if (files.length && !(await filesExist(files))) throw badRequest("The file wasn't uploaded");
 
   const created = await Moment.create({
     owner: me,
@@ -67,6 +70,7 @@ export async function create(req, res) {
     ref,
     kind,
     media,
+    music,
     e2ee,
     keys: keys.map(({ recipient, ...k }) => ({ user: recipient, ...k })),
     expiresAt: new Date(Date.now() + MOMENT_TTL_MS),
@@ -150,9 +154,10 @@ export async function views(req, res) {
 export async function remove(req, res) {
   const id = req.params.id;
   if (!isObjectId(id)) throw notFound("Moment not found");
-  const m = await Moment.findOneAndDelete({ _id: id, owner: req.userId }, { projection: { media: 1, "keys.user": 1 } }).lean();
+  const m = await Moment.findOneAndDelete({ _id: id, owner: req.userId }, { projection: { media: 1, music: 1, "keys.user": 1 } }).lean();
   if (!m) throw notFound("Moment not found");
   for (const k of m.keys) emitToUser(String(k.user), "moment:removed", { momentId: id });
-  if (m.media?.url) await removeUnusedFiles([m.media.url]);
+  const files = [m.media?.url, m.music?.url].filter(Boolean);
+  if (files.length) await removeUnusedFiles(files);
   res.status(204).end();
 }

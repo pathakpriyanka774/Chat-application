@@ -40,6 +40,7 @@ export function toMomentDTO(m, viewer) {
     ref: m.ref,
     kind: m.kind,
     media: m.media ? { url: m.media.url, size: m.media.size } : null,
+    music: m.music ? { url: m.music.url, size: m.music.size } : null,
     e2ee: m.e2ee,
     key: entry ? { recipient: me, epk: entry.epk, iv: entry.iv, ct: entry.ct, sig: entry.sig } : null,
     seen: mine || (m.views || []).some((v) => String(v.user) === me),
@@ -53,7 +54,7 @@ export function toMomentDTO(m, viewer) {
 export async function listMoments(userId, organization) {
   const items = await Moment.find(
     { "keys.user": userId, organization: organization ?? null, expiresAt: { $gt: new Date() } },
-    { owner: 1, organization: 1, ref: 1, kind: 1, media: 1, e2ee: 1, views: 1, commentCount: 1, expiresAt: 1, createdAt: 1, keys: { $elemMatch: { user: userId } } }
+    { owner: 1, organization: 1, ref: 1, kind: 1, media: 1, music: 1, e2ee: 1, views: 1, commentCount: 1, expiresAt: 1, createdAt: 1, keys: { $elemMatch: { user: userId } } }
   )
     .sort({ createdAt: 1 })
     .populate({ path: "owner", select: PUBLIC_USER_FIELDS })
@@ -63,10 +64,10 @@ export async function listMoments(userId, organization) {
 
 /** Delete moments whose day is over, with their files. Returns how many went. */
 export async function sweepMoments(now = new Date()) {
-  const gone = await Moment.find({ expiresAt: { $lte: now } }, { media: 1 }).limit(1000).lean();
+  const gone = await Moment.find({ expiresAt: { $lte: now } }, { media: 1, music: 1 }).limit(1000).lean();
   if (!gone.length) return 0;
   await Moment.deleteMany({ _id: { $in: gone.map((m) => m._id) } });
-  await removeUnusedFiles(gone.map((m) => m.media?.url).filter(Boolean));
+  await removeUnusedFiles(gone.flatMap((m) => [m.media?.url, m.music?.url]).filter(Boolean));
   return gone.length;
 }
 

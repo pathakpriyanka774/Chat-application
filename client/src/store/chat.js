@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
 import * as e2ee from "../lib/e2ee";
+import { ANDROID } from "../lib/platform";
 import { emit } from "../lib/socket";
 import { useAuth } from "./auth";
 import { useTrust } from "./trust";
@@ -105,7 +106,6 @@ const initial = {
   lastSeen: {}, // userId -> iso date
   composer: {}, // key -> { replyTo, editing }   key = convId | "t:<rootId>"
   jumpTo: null, // { id, nonce }
-  unreadFrom: {}, // convId -> my lastReadAt when the chat was opened (for the "New messages" divider)
 };
 
 export const useChat = create((set, get) => {
@@ -178,8 +178,9 @@ export const useChat = create((set, get) => {
       if (!prev) return;
       observe([dto]);
       get().upsertConversation(dto);
-      if (prev.pinnedMessages.join() !== dto.pinnedMessages.join() && get().activeId === dto._id) {
-        get().fetchPins(dto._id);
+      if (prev.pinnedMessages.join() !== dto.pinnedMessages.join()) {
+        if (get().activeId === dto._id) get().fetchPins(dto._id);
+        else set((s) => ({ pins: { ...s.pins, [dto._id]: undefined } })); // fetched again when it's opened
       }
     },
 
@@ -194,16 +195,17 @@ export const useChat = create((set, get) => {
 
     openConversation(id) {
       if (!id) return set({ activeId: null });
-      const conv = get().conversations[id];
-      const mine = conv?.participants.find((p) => p.user._id === myId());
-      set((s) => ({
-        activeId: id,
-        unreadFrom: { ...s.unreadFrom, [id]: conv?.unreadCount ? mine?.lastReadAt : null },
-      }));
+      set({ activeId: id }); // the "New messages" line is the message list's own (MessageList)
       const bucket = get().messages[id];
       if (!bucket?.loaded && !bucket?.loading) get().loadMessages(id);
       get().markRead(id);
-      if (get().conversations[id]?.pinnedMessages?.length) get().fetchPins(id);
+      // Pins load once; changes arrive with conversation:updated (mergeShared) and after a reconnect (resync).
+      if (get().conversations[id]?.pinnedMessages?.length && !get().pins[id]) get().fetchPins(id).catch(() => {});
+    },
+
+    /** A finger is on a chat (Android): start fetching its messages before the tap completes. */
+    prefetch(id) {
+      if (!get().messages[id] && get().conversations[id]) get().loadMessages(id);
     },
 
     markRead(id) {
@@ -293,7 +295,8 @@ export const useChat = create((set, get) => {
     /** Have the chats someone is likely to open next ready, so they open without a wait. */
     async preloadRecent() {
       const me = myId();
-      for (const { _id, pinnedMessages } of sortConversations(get().conversations).filter(isStarted).slice(0, 6)) {
+      // The phone app opens chats one at a time over a slower line: have more of them ready.
+      for (const { _id, pinnedMessages } of sortConversations(get().conversations).filter(isStarted).slice(0, ANDROID ? 12 : 6)) {
         if (myId() !== me) return; // signed out meanwhile
         if (!get().conversations[_id]) continue;
         if (!get().messages[_id]) await get().loadMessages(_id);
@@ -605,10 +608,12 @@ export const useChat = create((set, get) => {
     async resync() {
       await get().loadConversations();
       const active = get().activeId;
-      set((s) => ({ messages: active && s.messages[active] ? { [active]: s.messages[active] } : {}, threads: {} }));
+      set((s) => ({ messages: active && s.messages[active] ? { [active]: s.messages[active] } : {}, threads: {}, pins: active && s.pins[active] ? { [active]: s.pins[active] } : {} }));
       if (active && get().conversations[active]) {
         await get().loadMessages(active);
         get().markRead(active);
+        if (get().conversations[active].pinnedMessages?.length) get().fetchPins(active).catch(() => {});
+        else set((s) => ({ pins: { ...s.pins, [active]: [] } }));
       } else if (active) set({ activeId: null });
       get().preloadRecent();
     },

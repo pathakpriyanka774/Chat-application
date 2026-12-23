@@ -22,8 +22,9 @@ export function createApp() {
       crossOriginResourcePolicy: { policy: "same-site" },
       contentSecurityPolicy: {
         directives: {
-          "img-src": ["'self'", "data:", "blob:"],
-          "media-src": ["'self'", "blob:"],
+          // Jamendo: covers and sound of the free music on moments (services/music.js).
+          "img-src": ["'self'", "data:", "blob:", "https://*.jamendo.com"],
+          "media-src": ["'self'", "blob:", "https://*.jamendo.com"],
           "connect-src": ["'self'", "ws:", "wss:"],
         },
       },

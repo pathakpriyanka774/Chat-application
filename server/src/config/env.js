@@ -11,6 +11,12 @@ function required(name) {
   return value;
 }
 
+const list = (v) =>
+  (v || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
 const nodeEnv = process.env.NODE_ENV || "development";
 
 export const env = Object.freeze({
@@ -33,6 +39,16 @@ export const env = Object.freeze({
   // Firebase service account key (the JSON, base64 of it, or a path to the file) for push
   // notifications to the Android app. Empty = no push.
   firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT || "",
+  // The free music library for moments (services/music.js). Optional.
+  jamendoClientId: (process.env.JAMENDO_CLIENT_ID || "").trim(),
+  jamendoApi: (process.env.JAMENDO_API || "https://api.jamendo.com/v3.0").replace(/\/+$/, ""),
+  // Calls (services/ice.js). STUN finds each device's public address; a TURN relay helps
+  // when two networks won't connect directly (often mobile data). Comma-separated URLs.
+  stunUrls: list(process.env.STUN_URLS || "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302"),
+  turnUrls: list(process.env.TURN_URLS),
+  turnUsername: (process.env.TURN_USERNAME || "").trim(),
+  turnCredential: (process.env.TURN_CREDENTIAL || "").trim(),
+  turnSecret: (process.env.TURN_SECRET || "").trim(),
   clientDist: path.resolve(root, "../client/dist"),
   cookieName: "cc_session",
 });

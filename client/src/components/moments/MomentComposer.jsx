@@ -1,10 +1,12 @@
-import { ImagePlus, SendHorizontal, Type, X } from "lucide-react";
+import { ImagePlus, Music, SendHorizontal, Type, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSide } from "../../lib/access";
 import { formatBytes, plural } from "../../lib/format";
+import { useClip } from "../../lib/music";
 import { MAX_BYTES, MAX_VIDEO_SEC, useMoments } from "../../store/moments";
 import { toast } from "../../store/toast";
 import { BACKGROUNDS, MAX_CAPTION, MAX_TEXT, textSize } from "./backgrounds";
+import { MusicPicker } from "./MusicPicker";
 
 export function MomentComposer() {
   const composing = useMoments((s) => s.composing);
@@ -32,7 +34,10 @@ function Composer({ start }) {
   const [media, setMedia] = useState(null); // { file, url, kind }
   const [caption, setCaption] = useState("");
   const [progress, setProgress] = useState(null); // null, or 0..1 while sharing
+  const [music, setMusic] = useState(null); // see MusicPicker.jsx
+  const [picking, setPicking] = useState(false); // the music picker is open
   const busy = progress !== null;
+  const canHaveMusic = mode === "text" || media?.kind === "image"; // a video has its own sound
 
   useEffect(() => {
     dialog.current.showModal();
@@ -40,6 +45,10 @@ function Composer({ start }) {
     return () => abort.current?.abort();
   }, []);
   useEffect(() => () => media && URL.revokeObjectURL(media.url), [media]);
+  const songUrl = music?.source === "song" ? music.src : null; // the same song with another part keeps its file
+  useEffect(() => () => songUrl && URL.revokeObjectURL(songUrl), [songUrl]);
+  // The chosen part plays over and over while composing, as it will for everyone.
+  useClip(canHaveMusic && music ? music.src : null, music?.start ?? 0, music?.length ?? 0, !picking && !busy);
 
   const close = () => useMoments.getState().compose(false);
 
@@ -72,6 +81,7 @@ function Composer({ start }) {
         text: words,
         bg,
         caption: caption.trim(),
+        music: canHaveMusic ? music : null,
         onProgress: (p) => setProgress(p * 0.95),
         signal: abort.current.signal,
       });
@@ -104,7 +114,9 @@ function Composer({ start }) {
       onCancel={(e) => {
         e.preventDefault();
         // The file input's "cancel" (picker dismissed) bubbles up here too: that's not a close.
-        if (e.target === dialog.current) close();
+        if (e.target !== dialog.current) return;
+        if (picking) setPicking(false); // Escape or Back closes the music picker first
+        else close();
       }}
       onClick={(e) => e.target === dialog.current && !busy && close()}
     >
@@ -128,6 +140,17 @@ function Composer({ start }) {
                 <Type size={19} />
               </button>
             )}
+            {canHaveMusic && (
+              <button
+                className={`mc-tool ${music ? "is-on" : ""}`}
+                onClick={() => setPicking(true)}
+                aria-label={music ? `Music: ${music.title}. Change` : "Add music"}
+                title="Music"
+                disabled={busy}
+              >
+                <Music size={19} />
+              </button>
+            )}
             <button
               className="mc-tool"
               onClick={() => input.current.click()}
@@ -139,6 +162,21 @@ function Composer({ start }) {
             </button>
           </span>
         </div>
+
+        {canHaveMusic && music && (
+          <div className="mc-tune">
+            <button className="mc-tune-name" onClick={() => setPicking(true)} disabled={busy} aria-label={`Music: ${music.title}. Choose another part`}>
+              <Music size={15} aria-hidden="true" />
+              <span>
+                {music.title}
+                {music.artist && <small> · {music.artist}</small>}
+              </span>
+            </button>
+            <button className="mc-tune-off" onClick={() => setMusic(null)} disabled={busy} aria-label="Remove the music">
+              <X size={15} />
+            </button>
+          </div>
+        )}
 
         {mode === "text" ? (
           <>
@@ -171,6 +209,16 @@ function Composer({ start }) {
               {send}
             </div>
           </>
+        )}
+        {picking && (
+          <MusicPicker
+            initial={music}
+            onClose={() => setPicking(false)}
+            onDone={(chosen) => {
+              setMusic(chosen);
+              setPicking(false);
+            }}
+          />
         )}
       </div>
       <input

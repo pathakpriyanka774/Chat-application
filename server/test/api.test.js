@@ -17,6 +17,7 @@ const base = process.env.TEST_MONGO_URL || "mongodb://127.0.0.1:27017";
 process.env.MONGO_URL = `${base.replace(/\/$/, "")}/chitchat_test_${process.pid}`;
 process.env.JWT_SECRET = "test-secret-" + "x".repeat(32);
 process.env.NODE_ENV = "test";
+process.env.JAMENDO_CLIENT_ID = ""; // the music library stays off: its test checks the "not set up" answer
 process.env.TRUST_PROXY = "1"; // so every test client can have its own address
 
 const { connectDB } = await import("../src/config/db.js");
@@ -1472,7 +1473,7 @@ describe("moments", () => {
   const opened = new Map(); // ref -> raw key, for checking what others can read
 
   /** Share a moment the way the app does: its own key, wrapped for me and each person in `to`. */
-  const share = async (who, to, { kind = "text", payload = { t: "Hello from the beach", bg: 2 }, media, ref = e2ee.b64(e2ee.randomBytes(16)) } = {}) => {
+  const share = async (who, to, { kind = "text", payload = { t: "Hello from the beach", bg: 2 }, media, music, ref = e2ee.b64(e2ee.randomBytes(16)) } = {}) => {
     const raw = e2ee.newConversationKey();
     opened.set(ref, raw);
     const key = await e2ee.importConversationKey(raw);
@@ -1483,7 +1484,7 @@ describe("moments", () => {
       })
     );
     const sealed = await e2ee.encryptMessage({ key, convId: space(ref), senderId: who.id, epoch: 1, payload, signKey: who.identity.keys.sign });
-    return who.post("/api/moments", { ref, kind, media, e2ee: sealed, keys });
+    return who.post("/api/moments", { ref, kind, media, music, e2ee: sealed, keys });
   };
   /** Open a moment as `who` would: unwrap their key, decrypt, check the owner's signature. */
   const view = async (who, m) => {
@@ -1628,6 +1629,47 @@ describe("moments", () => {
     assert.equal((await noa.get("/api/moments")).body.moments.some((m) => m._id === imageMoment._id), false);
   });
 
+  test("a photo's music is its own encrypted file, deleted with it; a video can't have any", async () => {
+    const upload = async (text, kind) => {
+      const enc = await e2ee.encryptFile(new TextEncoder().encode(text));
+      const form = new FormData();
+      form.append("kind", kind);
+      form.append("file", new Blob([enc.data], { type: "application/octet-stream" }), "blob");
+      const { url, size } = (await mia.post("/api/uploads", null, { form })).body.attachment;
+      return { enc, url, size };
+    };
+    const photo = await upload("jpeg bytes", "image");
+    const song = await upload("the chosen 15 seconds", "audio");
+    const media = { url: photo.url, size: photo.size };
+    const music = { url: song.url, size: song.size };
+    const f = { key: photo.enc.key, iv: photo.enc.iv, mime: "image/jpeg" };
+    const m = { s: "song", title: "Night Drive", artist: "", dur: 15, f: { key: song.enc.key, iv: song.enc.iv, mime: "audio/wav" } };
+
+    assert.equal((await share(mia, [noa], { kind: "video", media, music, payload: { f } })).status, 400, "a video has its own sound");
+    const missing = { url: `/uploads/${"a".repeat(32)}.bin`, size: 9 };
+    assert.equal((await share(mia, [noa], { kind: "image", media, music: missing, payload: { f, m } })).status, 400, "the music must have been uploaded");
+
+    const r = await share(mia, [noa], { kind: "image", media, music, payload: { c: "", f, m } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const live = (await noa.get("/api/moments")).body.moments.find((x) => x._id === r.body.moment._id);
+    assert.deepEqual(live.music, music);
+    const payload = await view(noa, live);
+    assert.equal(payload.m.title, "Night Drive");
+    const file = new Uint8Array(await (await fetch(baseUrl + song.url, { headers: { cookie: noa.cookie } })).arrayBuffer());
+    assert.equal(new TextDecoder().decode(await e2ee.decryptFile(file, payload.m.f.key, payload.m.f.iv)), "the chosen 15 seconds");
+
+    assert.equal((await mia.del(`/api/moments/${live._id}`)).status, 204);
+    for (const url of [photo.url, song.url]) assert.equal((await fetch(baseUrl + url, { headers: { cookie: noa.cookie } })).status, 404, "both files are gone");
+  });
+
+  test("the free music library says when it isn't set up", async () => {
+    const r = await mia.get("/api/music?q=sunrise");
+    assert.equal(r.status, 503);
+    assert.match(r.body.message, /isn't set up/);
+    assert.equal((await mia.get("/api/music/123/stream")).status, 503);
+    assert.equal((await mia.get("/api/music/not-a-track/stream")).status, 404);
+  });
+
   test("after a day they're hidden at once, then deleted from the database with their files", async () => {
     const { Moment } = await import("../src/models/Moment.js");
     const { sweepMoments } = await import("../src/services/moments.js");
@@ -1653,5 +1695,235 @@ describe("moments", () => {
   test("a side's moments stay on that side", async () => {
     assert.equal((await mia.get("/api/moments?side=org")).status, 403); // not in an organization
     assert.equal((await mia.get("/api/moments?side=nowhere")).status, 400);
+  });
+});
+
+describe("calls", () => {
+  const cal = client();
+  const dee = client();
+  const eve = client();
+  let chat, timings;
+  const sent = [];
+  const pushes = (type) => sent.filter((m) => m.data?.type === type);
+  /** Pushes leave in the background: wait for the next one of a type. */
+  const pushed = async (type, after = pushes(type).length) => {
+    for (let i = 0; i < 60 && pushes(type).length <= after; i++) await new Promise((r) => setTimeout(r, 25));
+    return pushes(type).at(-1);
+  };
+  const ask = (s, event, payload) => new Promise((resolve) => s.emit(event, payload, resolve));
+  const quiet = (s, event, ms = 300) =>
+    new Promise((resolve, reject) => {
+      const t = setTimeout(() => (s.off(event, fail), resolve()), ms);
+      const fail = () => (clearTimeout(t), reject(new Error(`${event} shouldn't have arrived`)));
+      s.once(event, fail);
+    });
+  let cSock, dPhone, dLaptop, eSock;
+
+  before(async () => {
+    ({ timings } = await import("../src/socket/calls.js"));
+    timings.gap = 0;
+    useTransport(async (messages) => {
+      sent.push(...messages);
+      return messages.map(() => ({ success: true }));
+    });
+    await cal.register({ username: "callcal", email: "callcal@test.dev", displayName: "Cal" });
+    await dee.register({ username: "calldee", email: "calldee@test.dev", displayName: "Dee" });
+    await eve.register({ username: "calleve", email: "calleve@test.dev", displayName: "Eve" });
+    chat = (await cal.post("/api/conversations/direct", { userId: dee.id })).body.conversation._id;
+    await eve.post("/api/conversations/direct", { userId: dee.id });
+    await dee.post("/api/push/token", { token: "phone-of-dee-" + "d".repeat(40), format: "data" });
+    [cSock, dPhone, dLaptop, eSock] = [cal.socket(), dee.socket(), dee.socket(), eve.socket()];
+    await Promise.all([cSock, dPhone, dLaptop, eSock].map(connected));
+  });
+  after(() => {
+    useTransport(null);
+    Object.assign(timings, { ring: 45_000, away: 30_000, gap: 2_000 });
+  });
+
+  test("a call rings every device and the phone, one answers, offers pass between just those two, and it's logged", async () => {
+    const ringing = [once(dPhone, "call:incoming"), once(dLaptop, "call:incoming")];
+    const heard = once(cSock, "call:ringing");
+    const rang = pushed("call");
+    const r = await ask(cSock, "call:invite", { conversationId: chat, kind: "video" });
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.direction, "out");
+    assert.equal(r.peer._id, dee.id);
+    assert.ok(r.iceServers[0].urls.some((u) => u.startsWith("stun:")), "STUN by default");
+    const [inc] = await Promise.all(ringing);
+    assert.deepEqual([inc.callId, inc.kind, inc.caller.displayName, inc.conversationId], [r.callId, "video", "Cal", chat]);
+    await heard;
+    const push = await rang;
+    assert.equal(push.data.callId, r.callId);
+    assert.equal(push.data.channel, "calls");
+    assert.equal(push.data.body, "Incoming video call");
+    assert.equal(push.android.priority, "high");
+    assert.ok(push.android.ttl <= 45_000, "a ring isn't worth delivering late");
+
+    const accepted = once(cSock, "call:accepted");
+    const taken = once(dLaptop, "call:taken");
+    const stopped = pushed("call-end");
+    const a = await ask(dPhone, "call:accept", { callId: r.callId });
+    assert.equal(a.ok, true);
+    assert.equal(a.peer._id, cal.id);
+    await Promise.all([accepted, taken]);
+    assert.equal((await ask(dLaptop, "call:accept", { callId: r.callId })).ok, false, "answered on the phone already");
+    assert.equal((await stopped).data.silent, "1", "the phone stops ringing, quietly");
+
+    const offer = once(dPhone, "call:signal");
+    const notLaptop = quiet(dLaptop, "call:signal");
+    cSock.emit("call:signal", { callId: r.callId, data: { sdp: { type: "offer", sdp: "v=0 offer" } } });
+    assert.equal((await offer).data.sdp.type, "offer");
+    await notLaptop;
+    const answer = once(cSock, "call:signal");
+    dPhone.emit("call:signal", { callId: r.callId, data: { sdp: { type: "answer", sdp: "v=0 answer" } } });
+    assert.equal((await answer).data.sdp.type, "answer");
+    const noRelay = quiet(cSock, "call:signal");
+    dLaptop.emit("call:signal", { callId: r.callId, data: { candidate: { candidate: "x" } } });
+    await noRelay;
+
+    // One call at a time; someone else calling either of them finds them busy.
+    assert.match((await ask(cSock, "call:invite", { conversationId: chat, kind: "audio" })).error, /already on a call/);
+    const busy = await ask(eSock, "call:invite", { userId: dee.id, kind: "audio" });
+    assert.equal(busy.busy, true);
+    assert.match(busy.error, /Dee is on another call/);
+
+    const ended = [once(cSock, "call:ended"), once(dPhone, "call:ended")];
+    const entry = once(dPhone, "message:new", (m) => m.kind === "call" && m.call.status === "ended");
+    cSock.emit("call:end", { callId: r.callId });
+    const [e] = await Promise.all(ended);
+    assert.equal(e.status, "ended");
+    const m = await entry;
+    assert.deepEqual([m.sender._id, m.call.kind, m.call.id], [cal.id, "video", r.callId]);
+
+    const list = (await dee.get("/api/calls")).body;
+    assert.equal(list.relay, false);
+    const [missed, done] = list.items;
+    assert.deepEqual([missed.status, missed.reason, missed.direction, missed.peer.username], ["missed", "busy", "in", "calleve"]);
+    assert.deepEqual([done._id, done.status, done.direction, done.kind, done.peer.username], [r.callId, "ended", "in", "video", "callcal"]);
+    assert.equal((await cal.get("/api/calls")).body.items[0].direction, "out");
+    assert.equal((await eve.get("/api/calls")).body.items.length, 1);
+  });
+
+  test("calling off before an answer is a missed call for them, with a notification", async () => {
+    const r = await ask(cSock, "call:invite", { conversationId: chat, kind: "audio" });
+    assert.equal(r.ok, true);
+    const missed = pushed("call-end");
+    const ended = once(dPhone, "call:ended");
+    const entry = once(cSock, "message:new", (m) => m.kind === "call" && m.call.status === "missed");
+    cSock.emit("call:end", { callId: r.callId });
+    assert.equal((await ended).status, "missed");
+    await entry;
+    const note = await missed;
+    assert.deepEqual([note.data.callId, note.data.title, note.data.body, note.data.open], [r.callId, "Cal", "Missed voice call", "calls"]);
+  });
+
+  test("nobody answers: missed when the ringing runs out", async () => {
+    timings.ring = 300;
+    const r = await ask(cSock, "call:invite", { conversationId: chat, kind: "audio" });
+    const ended = await once(cSock, "call:ended");
+    assert.deepEqual([ended.callId, ended.status, ended.reason], [r.callId, "missed", "no-answer"]);
+    timings.ring = 45_000;
+  });
+
+  test("Decline on the phone's ringing screen works without a session, for that call only", async () => {
+    const rang = pushed("call");
+    const r = await ask(cSock, "call:invite", { conversationId: chat, kind: "audio" });
+    const token = (await rang).data.decline;
+    const forged = token.slice(0, -2) + (token.endsWith("AA") ? "BB" : "AA");
+    assert.equal((await client().post("/api/calls/decline", { token: forged })).status, 204);
+    await quiet(cSock, "call:ended");
+    const ended = once(cSock, "call:ended");
+    assert.equal((await client().post("/api/calls/decline", { token })).status, 204);
+    assert.deepEqual([(await ended).callId, (await ended).status], [r.callId, "declined"]);
+  });
+
+  test("calls are only for one-to-one chats you're in", async () => {
+    const group = (await cal.post("/api/conversations/group", { name: "Call group", memberIds: [dee.id] })).body.conversation._id;
+    assert.match((await ask(cSock, "call:invite", { conversationId: group, kind: "audio" })).error, /one-to-one/);
+    const theirs = (await eve.get("/api/conversations")).body.conversations.find((c) => c.type === "direct")._id;
+    assert.match((await ask(cSock, "call:invite", { conversationId: theirs, kind: "audio" })).error, /one-to-one/);
+    assert.match((await ask(cSock, "call:invite", { userId: cal.id, kind: "audio" })).error, /one-to-one/);
+  });
+
+  test("a device that drops off the server mid-call picks the call up again; others can't take it over", async () => {
+    const r = await ask(cSock, "call:invite", { conversationId: chat, kind: "audio" });
+    await ask(dLaptop, "call:accept", { callId: r.callId });
+    assert.equal((await ask(dPhone, "call:rejoin", { callId: r.callId })).ok, false, "the laptop still has it");
+    assert.equal((await ask(eSock, "call:rejoin", { callId: r.callId })).ok, false);
+
+    timings.away = 400;
+    cSock.disconnect();
+    const back = cal.socket();
+    await connected(back);
+    const told = once(dLaptop, "call:rejoined");
+    const again = await ask(back, "call:rejoin", { callId: r.callId });
+    assert.equal(again.ok, true);
+    assert.equal(again.status, "active");
+    await told;
+    await new Promise((res) => setTimeout(res, 600)); // past the time it had to come back
+    const offer = once(dLaptop, "call:signal");
+    back.emit("call:signal", { callId: r.callId, data: { sdp: { type: "offer", sdp: "v=0 restart" } } });
+    assert.equal((await offer).data.sdp.sdp, "v=0 restart", "still on");
+
+    // Gone for good: the call ends.
+    const ended = once(dLaptop, "call:ended");
+    back.disconnect();
+    assert.deepEqual([(await ended).status, (await ended).reason], ["ended", "connection"]);
+    cSock = cal.socket();
+    await connected(cSock);
+  });
+
+  test("a call can be taken off my list, or the whole list cleared, without touching theirs", async () => {
+    const before = (await dee.get("/api/calls")).body.items;
+    assert.equal((await dee.del(`/api/calls/${before[0]._id}`)).status, 204);
+    assert.equal((await dee.get("/api/calls")).body.items.length, before.length - 1);
+    assert.equal((await eve.del(`/api/calls/${before[1]._id}`)).status, 404, "not hers");
+    assert.equal((await dee.del("/api/calls")).status, 204);
+    assert.equal((await dee.get("/api/calls")).body.items.length, 0);
+    assert.ok((await cal.get("/api/calls")).body.items.length >= before.length - 1);
+  });
+});
+
+describe("phone, email and who sees them", () => {
+  const pam = client();
+  const ray = client();
+  const sal = client();
+
+  before(async () => {
+    await pam.register({ username: "contactpam", email: "contactpam@test.dev", displayName: "Pam" });
+    await ray.register({ username: "contactray", email: "contactray@test.dev" });
+    await sal.register({ username: "contactsal", email: "contactsal@test.dev" });
+    await ray.post("/api/conversations/direct", { userId: pam.id });
+    await sal.post("/api/conversations/direct", { userId: pam.id });
+  });
+
+  test("a phone number is checked and kept in one form; the email can change if it's free", async () => {
+    assert.equal((await pam.patch("/api/users/me", { phone: "98765 43210" })).status, 400, "needs the country code");
+    const r = await pam.patch("/api/users/me", { phone: "+91 98765-43210" });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.user.phone, "+919876543210");
+    assert.equal((await pam.patch("/api/users/me", { email: "not an email" })).status, 400);
+    assert.equal((await pam.patch("/api/users/me", { email: "ContactRay@test.dev" })).status, 409);
+    assert.equal((await pam.patch("/api/users/me", { email: " Pam.New@Gmail.com " })).body.user.email, "pam.new@gmail.com");
+    const me = (await pam.get("/api/auth/me")).body.user;
+    assert.deepEqual([me.phone, me.privacy.phone, me.privacy.email], ["+919876543210", "nobody", "nobody"]);
+  });
+
+  test("nobody by default; then everyone, or only the people chosen", async () => {
+    const seen = async (who) => (await who.get(`/api/users/${pam.id}`)).body.user.contact;
+    assert.deepEqual(await seen(ray), {});
+    await pam.patch("/api/users/me", { privacy: { phone: "everyone" } });
+    assert.deepEqual(await seen(sal), { phone: "+919876543210" });
+    const r = await pam.patch("/api/users/me", { privacy: { phone: "selected", phoneAllow: [ray.id, ray.id, pam.id], email: "selected", emailAllow: [sal.id] } });
+    assert.deepEqual(r.body.user.privacy.phoneAllow, [ray.id], "once each, never me");
+    assert.deepEqual(await seen(ray), { phone: "+919876543210" });
+    assert.deepEqual(await seen(sal), { email: "pam.new@gmail.com" });
+    await pam.patch("/api/users/me", { privacy: { phone: "nobody", email: "everyone" } });
+    assert.deepEqual(await seen(ray), { email: "pam.new@gmail.com" });
+    assert.equal((await pam.patch("/api/users/me", { privacy: { phone: "friends" } })).status, 400);
+    assert.equal((await pam.patch("/api/users/me", { privacy: { phoneAllow: ["nope"] } })).status, 400);
+    // Clearing the number hides it whatever the setting.
+    await pam.patch("/api/users/me", { phone: "", privacy: { phone: "everyone" } });
+    assert.deepEqual(await seen(ray), { email: "pam.new@gmail.com" });
   });
 });

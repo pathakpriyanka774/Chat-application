@@ -143,7 +143,7 @@ export async function remove(req, res) {
   const own = String(msg.sender) === req.userId;
   const admin = conv.type === "group" && me.role === "admin";
   if (!own && !admin) throw forbidden("You can only delete your own messages");
-  if (msg.kind === "system") throw badRequest("System messages can't be deleted");
+  if (msg.kind !== "user") throw badRequest("System messages can't be deleted");
   if (!msg.deletedAt) {
     msg.deletedAt = new Date();
     msg.reactions = [];
@@ -161,7 +161,7 @@ export async function remove(req, res) {
 /** Toggle my reaction with this emoji. */
 export async function react(req, res) {
   const { msg, conv } = await loadOwnedContext(req.params.id, req.userId);
-  if (msg.deletedAt || msg.kind === "system") throw badRequest("You can't react to this message");
+  if (msg.deletedAt || msg.kind !== "user") throw badRequest("You can't react to this message");
   await assertCanWrite(conv, req.userId);
   const { emoji } = req.body;
   const mine = msg.reactions.findIndex((r) => r.emoji === emoji && String(r.user) === req.userId);
@@ -182,7 +182,7 @@ export async function react(req, res) {
 export async function togglePin(req, res) {
   const { msg, conv, me } = await loadOwnedContext(req.params.id, req.userId);
   if (conv.type === "group" && me.role !== "admin") throw forbidden("Only group admins can pin messages");
-  if (msg.deletedAt || msg.kind === "system" || msg.threadRoot) throw badRequest("This message can't be pinned");
+  if (msg.deletedAt || msg.kind !== "user" || msg.threadRoot) throw badRequest("This message can't be pinned");
   await assertCanWrite(conv, req.userId);
 
   const pinned = conv.pinnedMessages.some((id) => String(id) === String(msg._id));

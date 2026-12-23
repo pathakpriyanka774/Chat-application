@@ -7,6 +7,7 @@ import { Conversation } from "../models/Conversation.js";
 import { User } from "../models/User.js";
 import { loadPad } from "../services/pads.js";
 import { isObjectId } from "../utils/http.js";
+import { callHandlers, onCallSocket } from "./calls.js";
 
 /** @type {import("socket.io").Server} */
 let io;
@@ -141,6 +142,7 @@ async function onConnection(socket) {
   });
 
   padHandlers(socket);
+  callHandlers(socket);
 
   socket.on("read", async (payload, ack) => {
     const id = payload?.conversationId;
@@ -177,6 +179,7 @@ async function onConnection(socket) {
   const wasOnline = isOnline(uid);
   connections.set(uid, (connections.get(uid) || 0) + 1);
   socket.join(userRoom(uid));
+  onCallSocket(socket); // being called right now: ring here too
 
   try {
     const convs = await Conversation.find({ "participants.user": uidObj }, { _id: 1, "participants.user": 1 }).lean();
@@ -209,7 +212,7 @@ async function onConnection(socket) {
 export function initSocket(httpServer) {
   io = new Server(httpServer, {
     serveClient: false,
-    maxHttpBufferSize: 64 * 1024, // messages go through REST; sockets carry small signals only
+    maxHttpBufferSize: 64 * 1024, // messages go through REST; sockets carry small signals only (a call's offer is ~5–10 KB)
     cors: env.clientOrigins.length ? { origin: env.clientOrigins } : undefined,
   });
   io.use(authenticate);

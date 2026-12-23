@@ -112,6 +112,7 @@ export async function createMessage({
   replyTo = null,
   threadRoot = null,
   kind = "user",
+  call,
   clientId,
 }) {
   if (e2ee) assertCurrentEpoch(conv, senderId, e2ee);
@@ -124,13 +125,14 @@ export async function createMessage({
     const root = await Message.findOne({ _id: threadRoot, conversation: conv._id, threadRoot: null })
       .select("_id deletedAt kind")
       .lean();
-    if (!root || root.deletedAt || root.kind === "system") throw badRequest("Thread not found");
+    if (!root || root.deletedAt || root.kind !== "user") throw badRequest("Thread not found");
   }
 
   const msg = await Message.create({
     conversation: conv._id,
     sender: senderId,
     kind,
+    call,
     text: e2ee ? "" : text,
     e2ee: e2ee || undefined,
     hasLinks: Boolean(e2ee && hasLinks),

@@ -24,6 +24,12 @@ function context() {
   return ctx;
 }
 
+/** The shared audio context and its output, for the call tones (lib/ringtone.js). Null without Web Audio. */
+export function audioOut() {
+  const c = context();
+  return c && { c, out: master };
+}
+
 /** Call once at startup: the first interaction with the page unlocks sound. */
 export function unlockAudio() {
   const events = ["pointerdown", "keydown", "touchstart"];

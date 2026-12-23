@@ -21,7 +21,7 @@ export function PadButton({ conv }) {
   const open = useUI((s) => s.panel === "pad");
   const members = conv.participants.length;
   useEffect(() => {
-    usePads.getState().load(conv._id).catch(() => {});
+    usePads.getState().loadOnce(conv._id, members).catch(() => {});
   }, [conv._id, members]);
 
   return (

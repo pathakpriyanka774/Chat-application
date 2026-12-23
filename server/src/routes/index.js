@@ -1,10 +1,12 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import * as auth from "../controllers/auth.controller.js";
+import * as calls from "../controllers/call.controller.js";
 import * as keys from "../controllers/keys.controller.js";
 import * as conversations from "../controllers/conversation.controller.js";
 import * as messages from "../controllers/message.controller.js";
 import * as moments from "../controllers/moment.controller.js";
+import * as music from "../controllers/music.controller.js";
 import * as notifications from "../controllers/notification.controller.js";
 import * as organizations from "../controllers/organization.controller.js";
 import * as pads from "../controllers/pad.controller.js";
@@ -50,8 +52,16 @@ router.post("/auth/password", requireAuth, authLimiter, validate(auth.passwordSc
 // A phone confirming a push arrived (its own signed receipt instead of a session)
 router.post("/push/delivered", limiter(1, 600, "Too many receipts"), validate(push.deliveredSchema), push.delivered);
 
+// "Decline" on a phone's ringing screen while the app is closed (a signed token from the call's push)
+router.post("/calls/decline", limiter(1, 60, "Too many attempts"), validate(calls.declineSchema), calls.decline);
+
 // Everything below needs a session
 router.use(requireAuth);
+
+// Calls themselves are set up over the socket (socket/calls.js); this is their list.
+router.get("/calls", validate(calls.listSchema, "query"), calls.list);
+router.delete("/calls", calls.clear);
+router.delete("/calls/:id", calls.hide);
 
 router.get("/users", validate(users.listUsersSchema, "query"), users.listUsers);
 router.patch("/users/me", validate(users.updateMeSchema), users.updateMe);
@@ -80,6 +90,9 @@ router.get("/moments/:id/views", moments.views);
 router.post("/moments/:id/comments", perPerson(1, 30, "You're commenting too fast"), validate(moments.commentSchema), moments.comment);
 router.get("/moments/:id/comments", moments.comments);
 router.delete("/moments/:id", moments.remove);
+// Music for moments, from the free library
+router.get("/music", perPerson(1, 40, "You're searching for music too fast"), validate(music.searchSchema, "query"), music.search);
+router.get("/music/:id/stream", perPerson(1, 300, "Too many songs at once"), music.stream);
 
 router.get("/notifications", notifications.list);
 router.post("/notifications/seen", notifications.markSeen);

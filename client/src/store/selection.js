@@ -15,4 +15,4 @@ export function toggleSelected(key, id) {
 }
 
 /** Deleted, unreadable and unsent messages have no actions, so they can't be picked. */
-export const isSelectable = (m) => m.kind !== "system" && !m.deleted && !m.locked && !m.pending && !m.failed;
+export const isSelectable = (m) => m.kind !== "system" && m.kind !== "call" && !m.deleted && !m.locked && !m.pending && !m.failed;

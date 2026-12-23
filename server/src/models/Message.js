@@ -37,11 +37,23 @@ const e2eeSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const callEntrySchema = new mongoose.Schema(
+  {
+    id: { type: ObjectId, ref: "Call" },
+    kind: { type: String, enum: ["audio", "video"] },
+    status: { type: String, enum: ["ended", "missed", "declined", "failed"] },
+    duration: { type: Number, default: 0 }, // seconds, from answer to hang-up
+  },
+  { _id: false }
+);
+
 const messageSchema = new mongoose.Schema(
   {
     conversation: { type: ObjectId, ref: "Conversation", required: true },
     sender: { type: ObjectId, ref: "User" },
-    kind: { type: String, enum: ["user", "system"], default: "user" },
+    // "call": a voice or video call in this chat, written by the server when it ends (sender: the caller)
+    kind: { type: String, enum: ["user", "system", "call"], default: "user" },
+    call: { type: callEntrySchema, default: undefined },
     text: { type: String, maxlength: 5000, default: "" },
     attachments: { type: [attachmentSchema], default: [] },
     links: { type: [String], default: [] }, // plaintext (system/legacy) messages only

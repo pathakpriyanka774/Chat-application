@@ -15,6 +15,28 @@ export function imageSize(file) {
   });
 }
 
+/** A video's size, read before upload like an image's, so its bubble has its shape from the start. */
+export function videoSize(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    const done = (size) => {
+      clearTimeout(timer);
+      video.removeAttribute("src");
+      URL.revokeObjectURL(url);
+      resolve(size);
+    };
+    const timer = setTimeout(() => done({}), 5000);
+    video.preload = "metadata";
+    video.muted = true;
+    video.onloadedmetadata = () => done(video.videoWidth ? { width: video.videoWidth, height: video.videoHeight } : {});
+    video.onerror = () => done({});
+    video.src = url;
+  });
+}
+
+export const isVideoFile = (f) => /^video\//.test(f.type);
+
 /** Decode recorded audio and reduce it to `bars` normalised peaks + exact duration. */
 export async function analyseAudio(blob, bars = 48) {
   const Ctx = window.AudioContext || window.webkitAudioContext;

@@ -6,15 +6,42 @@ import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 import { UserAvatar } from "../common/Avatar";
 import { OrganizationSection } from "./OrganizationSection";
+import { audienceText } from "./PrivacySection";
+
+/** "Visible to: Nobody. Change" under a contact field: the choice itself is in Settings, Privacy. */
+function Audience({ user, field }) {
+  return (
+    <small className="field-hint">
+      Who can see it: {audienceText(user.privacy, field)}.{" "}
+      <button
+        type="button"
+        className="link-btn"
+        onClick={() => {
+          useUI.getState().setSection("settings");
+          requestAnimationFrame(() => document.getElementById("privacy")?.scrollIntoView({ block: "start" }));
+        }}
+      >
+        Change
+      </button>
+    </small>
+  );
+}
 
 export function ProfilePanel() {
   const user = useAuth((s) => s.user);
   const updateProfile = useAuth((s) => s.updateProfile);
-  const [values, setValues] = useState({ displayName: user.displayName, bio: user.bio || "" });
+  const initial = () => ({ displayName: user.displayName, bio: user.bio || "", phone: user.phone || "", email: user.email });
+  const [values, setValues] = useState(initial);
+  const set = (k) => (e) => setValues((v) => ({ ...v, [k]: e.target.value }));
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef(null);
-  const dirty = values.displayName.trim() !== user.displayName || values.bio.trim() !== (user.bio || "");
+  const tidyPhone = (v) => v.replace(/[\s().-]/g, "");
+  const dirty =
+    values.displayName.trim() !== user.displayName ||
+    values.bio.trim() !== (user.bio || "") ||
+    tidyPhone(values.phone) !== (user.phone || "") ||
+    values.email.trim().toLowerCase() !== user.email;
 
   async function onPhoto(e) {
     const file = e.target.files?.[0];
@@ -36,7 +63,8 @@ export function ProfilePanel() {
     e.preventDefault();
     setBusy(true);
     try {
-      await updateProfile({ displayName: values.displayName.trim(), bio: values.bio.trim() });
+      const saved = await updateProfile({ displayName: values.displayName.trim(), bio: values.bio.trim(), phone: values.phone, email: values.email.trim() });
+      setValues({ displayName: saved.displayName, bio: saved.bio || "", phone: saved.phone || "", email: saved.email });
       toast.success("Profile saved");
     } catch (err) {
       toast.error("Profile not saved", err.message);
@@ -73,18 +101,35 @@ export function ProfilePanel() {
         <form className="stack" onSubmit={save}>
           <label className="field">
             <span>Name</span>
-            <input className="input" value={values.displayName} maxLength={40} onChange={(e) => setValues((v) => ({ ...v, displayName: e.target.value }))} />
+            <input className="input" value={values.displayName} maxLength={40} onChange={set("displayName")} />
           </label>
           <label className="field">
             <span>
               About <small className="counter">{values.bio.length}/160</small>
             </span>
-            <textarea className="input" rows={3} maxLength={160} value={values.bio} placeholder="A line about you" onChange={(e) => setValues((v) => ({ ...v, bio: e.target.value }))} />
+            <textarea className="input" rows={3} maxLength={160} value={values.bio} placeholder="A line about you" onChange={set("bio")} />
           </label>
-          <label className="field">
-            <span>Email</span>
-            <input className="input" value={user.email} readOnly disabled />
-          </label>
+          <div className="field">
+            <label htmlFor="profile-phone">Phone number</label>
+            <input
+              id="profile-phone"
+              className="input"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              maxLength={24}
+              placeholder="+91 98765 43210"
+              value={values.phone}
+              onChange={set("phone")}
+            />
+            <Audience user={user} field="phone" />
+          </div>
+          <div className="field">
+            <label htmlFor="profile-email">Email</label>
+            <input id="profile-email" className="input" type="email" autoComplete="email" maxLength={100} required value={values.email} onChange={set("email")} />
+            <small className="field-hint">You also sign in with it.</small>
+            <Audience user={user} field="email" />
+          </div>
           <button className="btn btn-primary btn-block" disabled={!dirty || busy || !values.displayName.trim()}>
             {busy && <LoaderCircle size={17} className="spinner" />} Save changes
           </button>

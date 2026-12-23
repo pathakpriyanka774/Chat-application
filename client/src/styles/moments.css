@@ -942,6 +942,368 @@
   mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
 }
 
+/* ---------- Music on a moment ---------- */
+/* The song, under the header: in the viewer, and in the composer (where a tap changes it) */
+.mv-media > .mv-music,
+.mc-tune {
+  position: absolute;
+  z-index: 2;
+  top: calc(70px + env(safe-area-inset-top));
+  left: 50%;
+  translate: -50% 0;
+  max-width: calc(100% - 40px);
+}
+.mv-media > .mv-music {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  background: rgba(10, 9, 24, 0.42);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity var(--med) var(--ease);
+}
+.mv-music span,
+.mc-tune-name span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mv-music small,
+.mc-tune-name small {
+  font-weight: 500;
+  opacity: 0.8;
+}
+.moment-viewer.is-held .mv-music {
+  opacity: 0;
+}
+.mc-tune {
+  top: calc(64px + env(safe-area-inset-top));
+  display: flex;
+  align-items: center;
+  border-radius: var(--r-pill);
+  background: rgba(10, 9, 24, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.mc-tune-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 4px 7px 13px;
+  color: #fff;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mc-tune-off {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #fff;
+}
+.mc-tune-off:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+.mc-tool.is-on {
+  background: #fff;
+  color: #15142a;
+}
+
+/* The picker: a sheet over the composer */
+.mc-music {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 5;
+  height: min(78%, 640px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px 20px 0 0;
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.35);
+  animation: sheet-up var(--med) var(--ease);
+}
+.mm-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 6px 8px;
+}
+.mm-head h2 {
+  margin: 0;
+  font-size: var(--fs-15);
+  font-weight: 700;
+}
+.mm-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+.mm-icon:hover {
+  background: var(--paper-2);
+  color: var(--text);
+}
+.mm-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 14px 10px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--paper-2);
+}
+.mm-tabs button {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 9px;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.mm-tabs button[aria-selected="true"] {
+  background: var(--paper);
+  color: var(--text);
+  box-shadow: var(--shadow-1);
+}
+.mm-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 14px 6px;
+  padding: 0 12px;
+  height: 42px;
+  border-radius: var(--r-pill);
+  background: var(--paper-2);
+  color: var(--text-3);
+}
+.mm-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-14);
+}
+.mm-search:focus-within {
+  box-shadow: 0 0 0 2px var(--iris);
+}
+.mm-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 8px 8px;
+}
+.mm-label {
+  margin: 6px 8px 4px;
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+.mm-track {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 12px;
+  text-align: left;
+  color: inherit;
+}
+.mm-track:hover,
+.mm-track:focus-visible {
+  background: var(--paper-2);
+}
+.mm-cover {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--paper-3);
+}
+.mm-cover.is-empty {
+  display: grid;
+  place-items: center;
+  color: var(--iris-text);
+  background: var(--iris-wash);
+}
+.mm-track-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.3;
+}
+.mm-track-text strong,
+.mm-track-text small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mm-track-text strong {
+  font-size: var(--fs-14);
+  font-weight: 600;
+}
+.mm-track-text small,
+.mm-time {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+}
+.mm-time {
+  font-variant-numeric: tabular-nums;
+}
+.mm-note {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 28px 22px;
+  color: var(--text-2);
+  text-align: center;
+  font-size: var(--fs-14);
+  line-height: 1.5;
+}
+.mm-note p {
+  margin: 0;
+  max-width: 34ch;
+}
+.mm-note svg {
+  color: var(--iris-text);
+}
+.mm-error {
+  color: var(--danger, #d13b3b);
+}
+.mm-credit {
+  margin: 0;
+  padding: 8px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: var(--fs-12);
+  text-align: center;
+}
+.mm-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--line);
+  border-top-color: var(--iris);
+  animation: spin 0.8s linear infinite;
+}
+
+/* The trimmer: the song as bars, with the part that plays highlighted */
+.mm-trim {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 10px;
+  padding: 10px 18px calc(16px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+.mm-trim .mm-cover {
+  width: 84px;
+  height: 84px;
+  border-radius: 16px;
+}
+.mm-now {
+  margin: 0;
+  display: grid;
+  max-width: 100%;
+  text-align: center;
+  line-height: 1.35;
+}
+.mm-now strong,
+.mm-now small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mm-now strong {
+  font-size: var(--fs-15);
+}
+.mm-now small {
+  color: var(--text-2);
+  font-size: var(--fs-13);
+}
+.mm-strip {
+  position: relative;
+  width: 100%;
+  height: 64px;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mm-strip:active {
+  cursor: grabbing;
+}
+.mm-strip.is-whole {
+  cursor: default;
+}
+.mm-strip:focus-visible {
+  outline: 2px solid var(--iris);
+  outline-offset: 4px;
+  border-radius: 8px;
+}
+.mm-strip i {
+  flex: 1;
+  min-width: 1px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+.mm-strip i.on {
+  background: var(--iris);
+}
+.mm-window {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  border: 2px solid var(--iris);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--iris) 10%, transparent);
+  pointer-events: none;
+}
+.mm-range {
+  margin: 2px 0 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mm-range small {
+  color: var(--text-3);
+  font-weight: 500;
+}
+.mm-hint {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+}
+.mm-done {
+  margin-top: 8px;
+  min-width: 180px;
+}
+
 /* ---------- Phones: the whole screen ---------- */
 @media (max-width: 767px) {
   .moment-viewer[open],
@@ -972,10 +1334,12 @@
   .moment-composer[open],
   .mv-sheet,
   .mv-quick,
-  .moments-tray {
+  .moments-tray,
+  .mc-music {
     animation: none;
   }
-  .mv-spinner {
+  .mv-spinner,
+  .mm-spinner {
     animation-duration: 2s;
   }
 }

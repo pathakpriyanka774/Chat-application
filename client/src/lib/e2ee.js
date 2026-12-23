@@ -489,13 +489,18 @@ export async function openMomentComment(m, c) {
 export const momentFile = (m, payload) =>
   m.media && payload?.f ? { kind: m.kind, url: m.media.url, size: m.media.size, key: payload.f.key, iv: payload.f.iv, mime: payload.f.mime, name: "moment" } : null;
 
+/** The part of a song on a moment (one from the owner's own device), as an attachment fileUrl() can play. */
+export const momentMusicFile = (m, payload) =>
+  m.music && payload?.m?.f ? { kind: "audio", url: m.music.url, size: m.music.size, key: payload.m.f.key, iv: payload.m.f.iv, mime: payload.m.f.mime, name: "music" } : null;
+
 /** Forget a moment that's gone, and the decrypted copy of its file. */
 export function forgetMoment(m) {
   openedMoments.delete(m._id);
-  const url = m.media?.url;
-  if (!url) return;
-  const local = resolvedUrls.get(url);
-  if (local) URL.revokeObjectURL(local);
-  resolvedUrls.delete(url);
-  fileUrls.delete(url);
+  for (const url of [m.media?.url, m.music?.url]) {
+    if (!url) continue;
+    const local = resolvedUrls.get(url);
+    if (local) URL.revokeObjectURL(local);
+    resolvedUrls.delete(url);
+    fileUrls.delete(url);
+  }
 }

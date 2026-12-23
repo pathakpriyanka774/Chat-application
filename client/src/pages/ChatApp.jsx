@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { useNavigate, useParams } from "react-router";
+import { CallScreen } from "../components/call/CallScreen";
 import { Lightbox } from "../components/common/Lightbox";
 import { MomentComposer } from "../components/moments/MomentComposer";
 import { MomentViewer } from "../components/moments/MomentViewer";
@@ -118,7 +119,15 @@ export default function ChatApp() {
       <NavRail inert={covered} />
       <section className="pane list-pane" aria-label="Sidebar" inert={covered}>
         {both && SWITCHED.has(section) && <SideSwitch />}
-        {SECTIONS[section]?.() ?? <ChatList />}
+        {ANDROID ? (
+          // The phone app keeps Chats built while another section shows: going back to it is instant and still.
+          <>
+            {section !== "chats" && SECTIONS[section]?.()}
+            <ChatList hidden={section !== "chats" && section in SECTIONS} />
+          </>
+        ) : (
+          (SECTIONS[section]?.() ?? <ChatList />)
+        )}
       </section>
       <main className="pane chat-pane">
         {conversationId && exists ? <Conversation key={conversationId} id={conversationId} /> : <EmptyChat loading={!loaded} />}
@@ -142,6 +151,7 @@ export default function ChatApp() {
       <Lightbox />
       <MomentViewer />
       <MomentComposer />
+      <CallScreen />
     </div>
   );
 }

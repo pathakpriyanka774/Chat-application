@@ -18,6 +18,7 @@ import { Menu, Popover } from "../common/Popover";
 import { Receipt } from "../common/Receipt";
 import { SecureImage } from "../common/SecureImage";
 import { Attachments } from "./Attachments";
+import { CallEntry } from "./CallEntry";
 import { QUICK_REACTIONS, Reactions } from "./Reactions";
 
 function Text({ text }) {
@@ -131,6 +132,7 @@ export const MessageBubble = memo(function MessageBubble({
     onReply: closed ? null : () => chat().setReply(composerKey, m),
   });
 
+  if (m.kind === "call" && m.call) return <CallEntry m={m} me={me} convId={convId} closed={closed} />;
   if (m.kind === "system") {
     return (
       <div className="msg-system" id={`m-${m._id}`}>

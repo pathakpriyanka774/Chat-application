@@ -195,16 +195,16 @@ export function readDeliveryAck(ack) {
 /* ----------------------------------------------------------- sending */
 
 function messageFor(t, note) {
-  const { title, body, tag, data = {}, silent } = note;
+  const { title, body, tag, data = {}, silent, ttl = 24 * 3600 * 1000 } = note;
   const strings = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]));
-  const channel = t.sound === false ? "messages-quiet" : "messages";
+  const channel = note.channel || (t.sound === false ? "messages-quiet" : "messages");
   if (t.format === "data") {
     // Wakes the app even when it's closed: it shows the notification and confirms delivery.
     // Silent ones (muted chats, thread replies) only confirm, so they needn't wake it at once.
     return {
       token: t.token,
       data: strings({ ...data, tag, ...(silent ? { silent: 1 } : { title, body, channel }) }),
-      android: { priority: silent ? "normal" : "high", ttl: 24 * 3600 * 1000 },
+      android: { priority: silent && !note.urgent ? "normal" : "high", ttl },
     };
   }
   return {
@@ -213,7 +213,7 @@ function messageFor(t, note) {
     data: strings(data),
     android: {
       priority: "high", // delivered at once, even while the phone sleeps
-      ttl: 24 * 3600 * 1000, // a day late is too late
+      ttl, // a day late is too late
       // One per chat: a newer message replaces the one before it.
       notification: { tag, channelId: channel, icon: "ic_stat_chat", color: "#5B4CF0" },
     },
@@ -222,7 +222,8 @@ function messageFor(t, note) {
 
 /**
  * Push to these people's phones.
- * note: { title, body?, tag, data?, silent? }, or (userId) => that (or null to skip them).
+ * note: { title, body?, tag, data?, silent?, channel?, ttl?, urgent?, appOnly? }, or (userId) => that
+ * (or null to skip them). urgent: a silent note that still wakes the phone at once (a call stopped ringing).
  * Silent notes reach only apps that can take them (they confirm delivery and show nothing).
  */
 export async function pushTo(userIds, note) {
@@ -236,7 +237,8 @@ export async function pushTo(userIds, note) {
   for (const u of new Set(tokens.map((t) => String(t.user)))) notes.set(u, await (typeof note === "function" ? note(u) : note));
   const list = tokens.filter((t) => {
     const note = notes.get(String(t.user));
-    return note && (!note.silent || t.format === "data");
+    // Silent notes and calls (which only the app can ring and stop) go to the app's own tokens.
+    return note && ((!note.silent && !note.appOnly) || t.format === "data");
   });
   if (!list.length) return 0;
   const messages = list.map((t) => messageFor(t, notes.get(String(t.user))));

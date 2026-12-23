@@ -1,5 +1,6 @@
 import { ArrowDown, LoaderCircle } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ANDROID } from "../../lib/platform";
 import { formatDay, sameDay } from "../../lib/format";
 import { receiptMarks, receiptStatus } from "../../lib/receipts";
 import { useAuth } from "../../store/auth";
@@ -10,6 +11,8 @@ import { TypingDots } from "../common/TypingDots";
 import { MessageBubble } from "./MessageBubble";
 
 const GROUP_GAP = 5 * 60_000;
+/** Android: how many of the newest messages a chat opens with; the older ones follow once it's on screen. */
+const FIRST = 15;
 const ts = (v) => (v ? Date.parse(v) : 0);
 
 /** Day dividers, the "New messages" divider and sender grouping (first/last of a run). */
@@ -87,7 +90,10 @@ export function MessageList({ conv }) {
   const me = useAuth((s) => s.user._id);
   const bucket = useChat((s) => s.messages[conv._id]);
   const jumpTo = useChat((s) => s.jumpTo);
-  const unreadFrom = useChat((s) => s.unreadFrom[conv._id]);
+  // Where "New messages" goes: what I'd read up to when I opened the chat. Taken as the list is
+  // created (a list per chat visit), before the chat is marked read, so the first frame is already
+  // right and nothing from an earlier visit shows for a moment.
+  const [unreadFrom] = useState(() => (conv.unreadCount ? conv.participants.find((p) => p.user._id === me)?.lastReadAt : null) ?? null);
   const typingMap = useChat((s) => s.typing[conv._id]);
   const selecting = useSelection((s) => s.key === conv._id && s.ids.length > 0);
   const scroller = useRef(null);
@@ -96,7 +102,25 @@ export function MessageList({ conv }) {
   const [flash, setFlash] = useState(null);
   const waited = useRef(!bucket?.loaded);
 
-  const items = bucket?.items ?? [];
+  const loadedItems = bucket?.items ?? [];
+  // Android: open with the newest few (the ones on screen), then draw the rest above them, out of
+  // sight, without holding anything up. The list is anchored at the bottom, so nothing visible moves.
+  const [all, setAll] = useState(!ANDROID);
+  const cut = !all && loadedItems.length > FIRST;
+  const items = cut ? loadedItems.slice(-FIRST) : loadedItems;
+  const hasItems = loadedItems.length > 0;
+  useEffect(() => {
+    if (all || !hasItems) return;
+    let t;
+    const f = requestAnimationFrame(() => (t = setTimeout(() => startTransition(() => setAll(true)))));
+    return () => {
+      cancelAnimationFrame(f);
+      clearTimeout(t);
+    };
+  }, [all, hasItems]);
+  useEffect(() => {
+    if (jumpTo && !all) setAll(true); // the message to show may be among the older ones
+  }, [jumpTo, all]);
   const isGroup = conv.type === "group";
   const mePart = conv.participants.find((p) => p.user._id === me);
   const isAdmin = isGroup && mePart?.role === "admin";
@@ -138,6 +162,7 @@ export function MessageList({ conv }) {
     return () => clearTimeout(t);
   }, [jumpTo, items]);
 
+
   function onScroll() {
     const el = scroller.current;
     // column-reverse: scrollTop is 0 at the bottom and negative as you scroll up.
@@ -146,16 +171,19 @@ export function MessageList({ conv }) {
     if (bottom !== atBottom) setAtBottom(bottom);
     if (bottom && newBelow) setNewBelow(0);
     const fromTop = el.scrollHeight - el.clientHeight - fromBottom;
-    if (fromTop < 600) useChat.getState().loadOlder(conv._id);
+    if (fromTop < 600) {
+      if (cut) setAll(true); // what's already here comes first
+      else useChat.getState().loadOlder(conv._id);
+    }
   }
 
   // If the first page doesn't fill the screen, keep loading older messages.
   useEffect(() => {
     const el = scroller.current;
-    if (el && bucket?.loaded && bucket.hasMore && !bucket.loading && el.scrollHeight <= el.clientHeight + 40) {
+    if (el && !cut && bucket?.loaded && bucket.hasMore && !bucket.loading && el.scrollHeight <= el.clientHeight + 40) {
       useChat.getState().loadOlder(conv._id);
     }
-  }, [bucket, conv._id]);
+  }, [bucket, conv._id, cut]);
 
   return (
     <div className="messages-wrap">
@@ -166,7 +194,7 @@ export function MessageList({ conv }) {
               <LoaderCircle size={20} className="spinner" />
             </div>
           )}
-          {bucket?.loaded && !bucket.hasMore && (
+          {bucket?.loaded && !bucket.hasMore && !cut && (
             <div className="chat-start">
               <p>{items.length ? "This is the beginning of the conversation." : "No messages yet. Say hello!"}</p>
             </div>

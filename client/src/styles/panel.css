@@ -60,7 +60,8 @@
 }
 .quick-actions {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr; /* four in a one-to-one chat, two in a group */
   gap: 8px;
   width: 100%;
   margin-top: 16px;
@@ -507,4 +508,35 @@ mark {
 
 .panel-hint svg {
   vertical-align: -2px;
+}
+
+/* Their phone and email, when they share them */
+.contact-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 9px 10px;
+  margin: 0 -10px;
+  border-radius: var(--r-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+.contact-link:hover {
+  background: var(--paper-2);
+}
+.contact-link > svg {
+  flex: none;
+  color: var(--iris-text);
+}
+.contact-link span {
+  display: grid;
+  min-width: 0;
+}
+.contact-link strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.contact-link small {
+  color: var(--text-2);
+  font-size: var(--fs-12);
 }

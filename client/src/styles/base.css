@@ -14,6 +14,21 @@ html {
   /* Our own :active styles show a tap; the browser's blue flash covers whole rows. */
   -webkit-tap-highlight-color: transparent;
 }
+/* The Android app is one fixed screen: lists and chats scroll inside it, the page never does.
+   Otherwise the keyboard coming and going (or the screen's height catching up) can leave it
+   scrollable for a moment and the whole app shifts up or down. */
+html.app-android,
+html.app-android body {
+  overflow: clip;
+  overscroll-behavior: none;
+}
+html.app-android .shell {
+  height: 100%; /* exactly the page, never a few pixels more */
+}
+/* Chats open and close plainly there: messages that had to be waited for just appear. */
+html.app-android .messages-inner.arrived {
+  animation: none;
+}
 
 body {
   margin: 0;

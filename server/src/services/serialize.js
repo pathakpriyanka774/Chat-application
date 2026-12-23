@@ -37,6 +37,7 @@ export function toMessageDTO(m, extra) {
     conversation: id(m.conversation),
     sender: m.sender ? toPublicUser(m.sender) : null,
     kind: m.kind || "user",
+    ...(m.call && { call: { id: id(m.call.id), kind: m.call.kind, status: m.call.status, duration: m.call.duration || 0 } }),
     text: deleted ? "" : m.text || "",
     attachments: deleted ? [] : m.attachments || [],
     links: deleted ? [] : m.links || [],

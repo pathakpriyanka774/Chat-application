@@ -1,0 +1,265 @@
+import { ChevronLeft, FileAudio, Music, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ANDROID } from "../../lib/platform";
+import { clipLength, coverUrl, patternOf, peaksOf, readSong, searchMusic, streamUrl, timeLabel, titleOf, useClip } from "../../lib/music";
+
+/**
+ * What a moment's music is while composing:
+ * { source: "library" | "song", title, artist, cover, duration, start, length, src, bars,
+ *   track (library) or buffer (song) }. `src` plays it here: the library's stream, or the song file.
+ */
+export const libraryMusic = (track) => ({
+  source: "library",
+  track,
+  title: track.title,
+  artist: track.artist,
+  cover: coverUrl(track.cover),
+  duration: track.duration,
+  start: 0,
+  length: clipLength(track.duration),
+  src: streamUrl(track.id),
+  bars: patternOf(track.id),
+});
+
+/** Pick music for a moment, then the part of it that plays. Lives inside the composer. */
+export function MusicPicker({ initial, onDone, onClose }) {
+  const [choice, setChoice] = useState(initial);
+  const [tab, setTab] = useState(initial?.source === "song" ? "song" : "library");
+  const back = () => {
+    if (choice?.source === "song" && choice.src !== initial?.src) URL.revokeObjectURL(choice.src); // a song picked and not kept
+    setChoice(null);
+  };
+  return (
+    <div className="mc-music" role="dialog" aria-label="Add music">
+      {choice ? (
+        <Trimmer key={choice.src} choice={choice} onBack={back} onDone={onDone} />
+      ) : (
+        <>
+          <div className="mm-head">
+            <button className="mm-icon" onClick={onClose} aria-label="Close">
+              <X size={20} />
+            </button>
+            <h2>Add music</h2>
+          </div>
+          <div className="mm-tabs" role="tablist">
+            <button role="tab" aria-selected={tab === "library"} onClick={() => setTab("library")}>
+              Library
+            </button>
+            <button role="tab" aria-selected={tab === "song"} onClick={() => setTab("song")}>
+              Your music
+            </button>
+          </div>
+          {tab === "library" ? <Library onPick={(t) => setChoice(libraryMusic(t))} onYours={() => setTab("song")} /> : <YourMusic onPick={setChoice} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+function Library({ onPick, onYours }) {
+  const [q, setQ] = useState("");
+  const [state, setState] = useState({ loading: true, tracks: [], error: null });
+  useEffect(() => {
+    const ctl = new AbortController();
+    setState((s) => ({ ...s, loading: true }));
+    const t = setTimeout(
+      () =>
+        searchMusic(q, ctl.signal).then(
+          (tracks) => setState({ loading: false, tracks, error: null }),
+          (error) => error.name !== "AbortError" && setState({ loading: false, tracks: [], error }),
+        ),
+      q.trim() ? 350 : 0,
+    );
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [q]);
+
+  const missing = state.error?.status === 503;
+  return (
+    <>
+      <label className="mm-search">
+        <Search size={17} aria-hidden="true" />
+        <input value={q} onChange={(e) => setQ(e.target.value.slice(0, 80))} placeholder="Search songs or artists" aria-label="Search music" enterKeyHint="search" />
+      </label>
+      <div className="mm-list">
+        {state.error ? (
+          <div className="mm-note">
+            <p>{missing ? "The music library isn't set up yet." : state.error.message}</p>
+            <button className="btn btn-ghost" onClick={onYours}>
+              Use a song of yours
+            </button>
+          </div>
+        ) : state.loading && !state.tracks.length ? (
+          <div className="mm-note">
+            <span className="mm-spinner" aria-label="Loading" />
+          </div>
+        ) : !state.tracks.length ? (
+          <div className="mm-note">
+            <p>No songs for “{q.trim()}”.</p>
+          </div>
+        ) : (
+          <>
+            {!q.trim() && <p className="mm-label">Popular this week</p>}
+            {state.tracks.map((t) => (
+              <button key={t.id} className="mm-track" onClick={() => onPick(t)}>
+                <Cover url={coverUrl(t.cover)} />
+                <span className="mm-track-text">
+                  <strong>{t.title}</strong>
+                  <small>{t.artist}</small>
+                </span>
+                <small className="mm-time">{timeLabel(t.duration)}</small>
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+      {!state.error && <p className="mm-credit">Free music from Jamendo, shared by its artists under Creative Commons.</p>}
+    </>
+  );
+}
+
+function Cover({ url }) {
+  return url ? <img className="mm-cover" src={url} alt="" loading="lazy" /> : <span className="mm-cover is-empty" aria-hidden="true"><Music size={18} /></span>;
+}
+
+function YourMusic({ onPick }) {
+  const input = useRef(null);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState(null);
+  async function pick(file) {
+    if (!file) return;
+    setError(null);
+    setReading(true);
+    try {
+      const buffer = await readSong(file);
+      onPick({
+        source: "song",
+        buffer,
+        title: titleOf(file.name),
+        artist: "",
+        cover: null,
+        duration: buffer.duration,
+        start: 0,
+        length: clipLength(buffer.duration),
+        src: URL.createObjectURL(file),
+        bars: peaksOf(buffer),
+      });
+    } catch (err) {
+      setError(err.message);
+      setReading(false);
+    }
+  }
+  return (
+    <div className="mm-list">
+      <div className="mm-note">
+        <FileAudio size={30} aria-hidden="true" />
+        <p>
+          Use a song from your {ANDROID ? "phone" : "device"}. Only the {clipLength(Infinity)} seconds you choose are shared, encrypted like the photo.
+        </p>
+        {error && <p className="mm-error">{error}</p>}
+        <button className="btn btn-primary" onClick={() => input.current.click()} disabled={reading}>
+          {reading ? "Reading the song…" : "Choose a song"}
+        </button>
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="audio/*"
+        hidden
+        onChange={(e) => {
+          pick(e.target.files[0]);
+          e.target.value = "";
+        }}
+      />
+    </div>
+  );
+}
+
+/** Slide the highlighted part along the song; it plays over and over meanwhile. */
+function Trimmer({ choice, onBack, onDone }) {
+  const [start, setStart] = useState(choice.start);
+  const [dragging, setDragging] = useState(false);
+  const strip = useRef(null);
+  const drag = useRef(null);
+  const { duration, length } = choice;
+  const max = Math.max(0, duration - length);
+  const clamp = (t) => Math.min(max, Math.max(0, t));
+  useClip(choice.src, start, length, !dragging);
+
+  const timeAt = (x) => {
+    const r = strip.current.getBoundingClientRect();
+    return ((x - r.left) / r.width) * duration;
+  };
+  const down = (e) => {
+    if (!max) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const t = timeAt(e.clientX);
+    const offset = t >= start && t <= start + length ? t - start : length / 2; // holding the part moves it; elsewhere it jumps there
+    drag.current = { id: e.pointerId, offset };
+    setStart(clamp(t - offset));
+    setDragging(true);
+  };
+  const move = (e) => drag.current?.id === e.pointerId && setStart(clamp(timeAt(e.clientX) - drag.current.offset));
+  const up = (e) => {
+    if (drag.current?.id !== e.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+  };
+  const key = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1, PageDown: -10, PageUp: 10 }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    setStart((s) => clamp(s + step));
+  };
+
+  const n = choice.bars.length;
+  return (
+    <>
+      <div className="mm-head">
+        <button className="mm-icon" onClick={onBack} aria-label="Choose other music">
+          <ChevronLeft size={22} />
+        </button>
+        <h2>Choose the part</h2>
+      </div>
+      <div className="mm-trim">
+        <Cover url={choice.cover} />
+        <p className="mm-now">
+          <strong>{choice.title}</strong>
+          {choice.artist && <small>{choice.artist}</small>}
+        </p>
+        <div
+          ref={strip}
+          className={`mm-strip ${max ? "" : "is-whole"}`}
+          role="slider"
+          tabIndex={0}
+          aria-label="Part of the song that plays"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(max)}
+          aria-valuenow={Math.round(start)}
+          aria-valuetext={`${timeLabel(start)} to ${timeLabel(start + length)}`}
+          onPointerDown={down}
+          onPointerMove={move}
+          onPointerUp={up}
+          onPointerCancel={up}
+          onKeyDown={key}
+        >
+          {choice.bars.map((h, i) => {
+            const t = ((i + 0.5) / n) * duration;
+            return <i key={i} className={t >= start && t <= start + length ? "on" : ""} style={{ height: `${Math.round(h * 100)}%` }} />;
+          })}
+          <span className="mm-window" style={{ left: `${(start / duration) * 100}%`, width: `${(length / duration) * 100}%` }} />
+        </div>
+        <p className="mm-range">
+          {timeLabel(start)} – {timeLabel(start + length)}
+          <small> of {timeLabel(duration)}</small>
+        </p>
+        {max > 0 && <p className="mm-hint">Slide to choose which {Math.round(length)} seconds play.</p>}
+        <button className="btn btn-primary mm-done" onClick={() => onDone({ ...choice, start })}>
+          Use this part
+        </button>
+      </div>
+    </>
+  );
+}

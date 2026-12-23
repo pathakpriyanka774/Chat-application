@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "../lib/api";
 import * as e2ee from "../lib/e2ee";
+import { cutClip } from "../lib/music";
 
 /** How long a moment's photo or text is shown; a video plays to its end, up to MAX_VIDEO_SEC. */
 export const SHOW_MS = 5500;
@@ -124,12 +125,28 @@ export const useMoments = create((set, get) => ({
   /**
    * Share for a day with the people I chat with on `side`. The file is encrypted and sent
    * first; everything said about it (caption, colours, its key) is sealed in the moment.
+   *
+   * `music` (photos and words): { source: "library", track, start, length } names a track of
+   * the free library; { source: "song", buffer, title, start, length } is the person's own
+   * song, of which only that part is cut, encrypted and sent.
    */
-  async share({ side, kind, file, text, bg, caption, onProgress, signal }) {
+  async share({ side, kind, file, text, bg, caption, music, onProgress, signal }) {
     const { users } = await api(`/moments/audience?side=${side}`);
-    let media, payload;
+    let media, payload, tune, musicFile;
+    if (music && kind !== "video") {
+      const length = Math.round(music.length * 10) / 10;
+      if (music.source === "song") {
+        const clip = await cutClip(music.buffer, music.start, length);
+        const att = await e2ee.uploadEncrypted(clip, { kind: "audio", signal });
+        musicFile = { url: att.url, size: att.size };
+        tune = { s: "song", title: music.title, artist: "", dur: length, f: { key: att.key, iv: att.iv, mime: att.mime } };
+      } else {
+        const t = music.track;
+        tune = { s: "lib", id: t.id, title: t.title, artist: t.artist, cover: t.cover, license: t.license, start: Math.round(music.start * 10) / 10, dur: length };
+      }
+    }
     if (kind === "text") {
-      payload = { t: text, bg };
+      payload = { t: text, bg, ...(tune && { m: tune }) };
     } else {
       const ready = kind === "image" ? await shrinkImage(file) : file;
       const att = await e2ee.uploadEncrypted(ready, {
@@ -141,12 +158,13 @@ export const useMoments = create((set, get) => ({
       payload = {
         c: caption || "",
         f: { key: att.key, iv: att.iv, mime: att.mime },
+        ...(tune && { m: tune }),
       };
     }
     const sealed = await e2ee.sealMoment(payload, users);
     const { moment } = await api("/moments", {
       method: "POST",
-      body: { side, kind, media, ...sealed },
+      body: { side, kind, media, music: musicFile, ...sealed },
     });
     get().receive(moment);
     return { moment, audience: users.length };

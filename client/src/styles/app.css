@@ -154,6 +154,9 @@
   height: 100%;
   min-height: 0;
 }
+.side[hidden] {
+  display: none; /* a list kept for later (ChatList) */
+}
 .side-head {
   display: flex;
   align-items: center;
@@ -466,6 +469,53 @@
 .calls-empty .tag {
   gap: 6px;
   margin-top: 6px;
+}
+
+/* The call list: the row opens the chat, the button beside it calls again */
+.calls-list .chat-item {
+  display: flex;
+  align-items: center;
+}
+.calls-list .chat-row {
+  flex: 1;
+  min-width: 0;
+}
+.call-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.call-line svg {
+  flex: none;
+}
+.calls-list .is-missed {
+  color: var(--danger);
+}
+.call-when {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 4px;
+  font-size: var(--fs-12);
+  color: var(--text-3);
+}
+.call-again {
+  flex: none;
+  color: var(--iris-text);
+}
+.calls-list .row-more {
+  flex: none;
+  width: 30px;
+  opacity: 0;
+}
+.calls-list .chat-item:hover .row-more,
+.calls-list .chat-item:focus-within .row-more,
+.calls-list .chat-item.menu-open .row-more {
+  opacity: 1;
+}
+@media (hover: none) {
+  .calls-list .row-more {
+    display: none; /* on touch screens: press and hold the row */
+  }
 }
 
 /* Concentric "contour" rings around an icon — used for empty states */
@@ -986,4 +1036,53 @@
   .notice-x {
     opacity: 1;
   }
+}
+
+/* ---------- Profile: phone and email; Settings: who sees them ---------- */
+.field > label {
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.field-hint .link-btn {
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--iris-text);
+  background: none;
+}
+.field-hint .link-btn:hover {
+  text-decoration: underline;
+}
+.privacy-field {
+  display: grid;
+  gap: 8px;
+  padding: 8px 2px 10px;
+}
+.privacy-head {
+  display: grid;
+}
+.privacy-head strong {
+  font-weight: 600;
+  font-size: var(--fs-14);
+}
+.privacy-head small {
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+.privacy-people {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  background: var(--paper-2);
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-weight: 600;
+  text-align: left;
+}
+.privacy-people:hover {
+  background: var(--paper-3);
 }

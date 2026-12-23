@@ -6,6 +6,7 @@ import { formatLastSeen } from "../../lib/format";
 import { messagePreview } from "../../lib/preview";
 import { useClosedReason } from "../../lib/access";
 import { useAuth } from "../../store/auth";
+import { useCall } from "../../store/call";
 import { conversationTitle, peerOf, useChat } from "../../store/chat";
 import { useSaved } from "../../store/saved";
 import { useSelection } from "../../store/selection";
@@ -112,7 +113,8 @@ export function Conversation({ id }) {
   const selecting = useSelection((s) => s.key === id && s.ids.length > 0);
   const peer = useMemo(() => peerOf(conv, me), [conv, me]);
   const closed = useClosedReason(id);
-  const callsSoon = () => toast.info("Calls are coming soon", "For now, send a voice message with the mic button.");
+  const canCall = conv.type === "direct" && !closed && Boolean(peer?._id);
+  const call = (kind) => useCall.getState().start({ conversationId: id, peer }, kind);
 
   // Files from the computer, or items from Saved.
   const droppable = (e) => !closed && (dragPayload() ? dragPayload().from === "saved" : [...e.dataTransfer.types].includes("Files"));
@@ -162,12 +164,16 @@ export function Conversation({ id }) {
             <Search size={19} />
           </button>
           {!closed && <PadButton conv={conv} />}
-          <button className="icon-btn" onClick={callsSoon} aria-label="Voice call" title="Voice call">
-            <Phone size={19} />
-          </button>
-          <button className="icon-btn" onClick={callsSoon} aria-label="Video call" title="Video call">
-            <Video size={20} />
-          </button>
+          {canCall && (
+            <>
+              <button className="icon-btn" onClick={() => call("audio")} aria-label="Voice call" title="Voice call">
+                <Phone size={19} />
+              </button>
+              <button className="icon-btn" onClick={() => call("video")} aria-label="Video call" title="Video call">
+                <Video size={20} />
+              </button>
+            </>
+          )}
           <button className="icon-btn" onClick={() => useUI.getState().togglePanel("info")} aria-pressed={panel === "info"} aria-label="Conversation details" title="Details">
             <Info size={19} />
           </button>
