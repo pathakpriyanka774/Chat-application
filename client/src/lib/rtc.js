@@ -23,6 +23,9 @@ export function mediaConstraints(kind, facingMode = "user") {
   };
 }
 
+/** "candidate:… typ srflx …" → "srflx". */
+const kindOf = (line) => /\btyp (\w+)/.exec(line || "")?.[1] || "unknown";
+
 export class CallLink {
   /**
    * @param {{ iceServers: RTCIceServer[], offerer: boolean, send: (data: object) => void,
@@ -38,11 +41,14 @@ export class CallLink {
     this.outbox = [];
     this.closed = false;
     this.everConnected = false;
+    this.relayOffered = iceServers.some((s) => s.username && [].concat(s.urls).some((u) => /^turns?:/.test(u)));
+    this.found = { mine: new Set(), theirs: new Set() }; // kinds of address: host, srflx (via STUN), relay
     this.remote = new MediaStream();
     this.pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
 
     this.pc.onicecandidate = ({ candidate }) => {
       if (!candidate) return;
+      this.found.mine.add(kindOf(candidate.candidate));
       // Candidates come in bursts: sent together, as one message over the (maybe long-polling) socket.
       this.outbox.push(candidate.toJSON());
       if (this.outbox.length === 1) setTimeout(() => this.flush(), 60);
@@ -113,6 +119,7 @@ export class CallLink {
       }
     }
     for (const c of data.candidates || []) {
+      this.found.theirs.add(kindOf(c?.candidate));
       if (this.pc.remoteDescription) await this.addCandidate(c);
       else this.pending.push(c);
     }
@@ -149,6 +156,11 @@ export class CallLink {
       this.onState(this.everConnected ? "recovering" : "failed");
       this.recover();
     }
+  }
+
+  /** Which kinds of address each side found: why a call didn't connect (sent to the server's log). */
+  diagnosis() {
+    return { mine: [...this.found.mine], theirs: [...this.found.theirs], relay: this.relayOffered };
   }
 
   get connected() {

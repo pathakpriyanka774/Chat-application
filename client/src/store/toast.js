@@ -58,7 +58,9 @@ export const useToasts = create((set, get) => {
 });
 
 export const toast = {
-  info: (title, body) => useToasts.getState().push({ type: "info", title, body }),
+  info: (title, body, opts) => useToasts.getState().push({ type: "info", title, body, ...opts }),
+  /** Advice to read in full: wraps instead of trailing off, and stays longer. */
+  advice: (title, body) => useToasts.getState().push({ type: "info", title, body, long: true, duration: 10_000 }),
   success: (title, body) => useToasts.getState().push({ type: "success", title, body }),
   error: (title, body) => useToasts.getState().push({ type: "error", title, body, duration: 6000 }),
   message: (opts) => useToasts.getState().push({ type: "message", ...opts }),

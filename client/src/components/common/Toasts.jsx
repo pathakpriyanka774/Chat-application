@@ -114,7 +114,7 @@ export function Toasts() {
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => {
         const Icon = ICONS[t.type];
-        const className = `toast is-${t.type}${t.leaving ? " is-leaving" : ""}`;
+        const className = `toast is-${t.type}${t.long ? " is-long" : ""}${t.leaving ? " is-leaving" : ""}`;
         const content = (
           <>
             {t.user ? <UserAvatar user={t.user} size={34} /> : Icon && <Icon size={19} />}

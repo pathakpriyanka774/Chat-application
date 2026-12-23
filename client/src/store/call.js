@@ -91,6 +91,13 @@ function ringDesktop(inc) {
   };
 }
 
+/** Shown on both phones when a call never got through. */
+function explainFailure(relay) {
+  // Most often one of the two networks (mobile data, many offices) blocks direct connections.
+  if (!relay) toast.advice("The call couldn't get through", "One of your networks blocks direct calls. Try both on Wi-Fi; the app's admin can add a relay server so calls work everywhere.");
+  else toast.advice("The call couldn't get through", "Check both connections and try again.");
+}
+
 export const useCall = create((set, get) => {
   const patch = (fields) => get().call && set({ call: { ...get().call, ...fields } });
   const isCurrent = (callId) => Boolean(callId) && get().call?.id === callId;
@@ -163,7 +170,12 @@ export const useCall = create((set, get) => {
     link.addLocal(local);
     for (const d of early.splice(0)) link.handle(d);
     if (offerer) link.offer().catch((err) => console.warn("[call]", err));
-    timers.connect = setTimeout(() => !link?.everConnected && get().hangUp({ failed: true, text: "Couldn't connect" }), CONNECT_MS);
+    timers.connect = setTimeout(() => {
+      if (!link || link.everConnected) return;
+      const relay = link.relayOffered;
+      get().hangUp({ failed: true, text: "Couldn't connect", diag: link.diagnosis() });
+      explainFailure(relay);
+    }, CONNECT_MS);
   }
 
   const base = (fields) => ({
@@ -254,11 +266,13 @@ export const useCall = create((set, get) => {
     },
 
     /** Hang up, or call off before an answer. */
-    hangUp({ failed = false, text } = {}) {
+    hangUp({ failed = false, text, diag } = {}) {
       const c = get().call;
       if (!c || c.phase === "ended") return;
       if (c.phase === "incoming") return get().decline();
-      if (c.id) emit("call:end", { callId: c.id, failed });
+      // Hung up while it was still connecting: the server's log still says why it hadn't.
+      const stuck = !diag && link && !link.everConnected && c.phase === "connecting";
+      if (c.id) emit("call:end", { callId: c.id, failed, diag: diag || (stuck ? link.diagnosis() : undefined) });
       finish(text ?? (c.phase === "preparing" || c.phase === "outgoing" ? "" : "Call ended"));
     },
 
@@ -356,6 +370,7 @@ export const useCall = create((set, get) => {
       const c = get().call;
       if (!isCurrent(callId) || c.phase === "ended") return;
       const out = c.direction === "out";
+      if (status === "failed" && link && !link.everConnected) explainFailure(link.relayOffered);
       const text =
         status === "declined" ? (out ? "Declined" : "") : status === "missed" ? (out && reason === "no-answer" ? "No answer" : "") : status === "failed" ? "Couldn't connect" : "Call ended";
       finish(text);

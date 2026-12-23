@@ -251,7 +251,8 @@ function lost(socket) {
 
 const reply = (ack, value) => typeof ack === "function" && ack(value);
 
-function shapeOf(call, uid) {
+/** What a device needs to know about its call, with the servers to connect through. */
+async function shapeOf(call, uid, ice) {
   return {
     callId: call.id,
     kind: call.kind,
@@ -259,8 +260,16 @@ function shapeOf(call, uid) {
     conversationId: call.conversation,
     direction: call.caller === uid ? "out" : "in",
     answeredAt: call.answeredAt,
-    iceServers: iceServers(uid),
+    iceServers: ice ?? (await iceServers(uid)),
   };
+}
+
+/** Why a call never connected, from the device's side: which kinds of address each side found. */
+function logFailure(call, side, diag) {
+  const types = (v) => (Array.isArray(v) ? [...new Set(v.filter((t) => ["host", "srflx", "prflx", "relay"].includes(t)))].join(",") || "none" : "?");
+  console.warn(
+    `[calls] ${call.id} never connected (${side}): own addresses ${types(diag?.mine)}; the other side's ${types(diag?.theirs)}; relay offered: ${diag?.relay ? "yes" : "no"}`
+  );
 }
 
 export function callHandlers(socket) {
@@ -271,7 +280,7 @@ export function callHandlers(socket) {
       const r = await invite(socket, payload);
       if (!r.ok) return reply(ack, r);
       // The answer first, so the caller knows the call before anything about it arrives.
-      reply(ack, { ok: true, ...shapeOf(r.call, uid), peer: r.peer, ringing: isOnline(r.call.callee) });
+      reply(ack, { ok: true, ...(await shapeOf(r.call, uid)), peer: r.peer, ringing: isOnline(r.call.callee) });
       ring(r.call);
     } catch (err) {
       console.error("[calls] invite failed", err);
@@ -279,9 +288,11 @@ export function callHandlers(socket) {
     }
   });
 
-  socket.on("call:accept", (payload, ack) => {
+  socket.on("call:accept", async (payload, ack) => {
+    // The servers first: once it's accepted the caller's offer is on its way.
+    const ice = await iceServers(uid);
     const r = accept(socket, String(payload?.callId || ""));
-    reply(ack, r.ok ? { ok: true, ...shapeOf(r.call, uid), peer: r.call.incoming.caller } : r);
+    reply(ack, r.ok ? { ok: true, ...(await shapeOf(r.call, uid, ice)), peer: r.call.incoming.caller } : r);
   });
 
   socket.on("call:decline", (payload) => decline(String(payload?.callId || ""), uid));
@@ -296,6 +307,7 @@ export function callHandlers(socket) {
       return finish(call, "missed", "cancelled");
     }
     if (call.sockets[side] !== socket.id) return;
+    if (payload?.diag) logFailure(call, side, payload.diag);
     finish(call, payload?.failed ? "failed" : "ended", payload?.failed ? "connection" : side === "caller" ? "caller" : "callee");
   });
 
@@ -309,14 +321,14 @@ export function callHandlers(socket) {
   });
 
   // Back after a dropped connection to the server (the call itself may have carried on).
-  socket.on("call:rejoin", (payload, ack) => {
+  socket.on("call:rejoin", async (payload, ack) => {
     const call = live.get(String(payload?.callId || ""));
     const side = call && sideOf(call, uid);
     const bound = side && call.sockets[side];
     if (!side || (side === "callee" && !bound) || (bound !== socket.id && socketOf(bound)?.connected)) return reply(ack, { ok: false });
     call.sockets[side] = socket.id;
     clearTimeout(call.away[side]);
-    reply(ack, { ok: true, ...shapeOf(call, uid) });
+    reply(ack, { ok: true, ...(await shapeOf(call, uid)) });
     socketOf(call.sockets[otherSide(side)])?.emit("call:rejoined", { callId: call.id });
   });
 

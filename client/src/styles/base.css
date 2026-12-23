@@ -597,6 +597,9 @@ button.toast:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.toast.is-long .toast-text span {
+  white-space: normal;
+}
 .toast .icon-btn {
   color: var(--text-2);
 }

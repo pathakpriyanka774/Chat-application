@@ -1322,7 +1322,7 @@ describe("push notifications", () => {
   });
 
   test("the health check says whether push works", async () => {
-    assert.deepEqual((await client().get("/api/health")).body, { ok: true, push: { on: true, project: "test" } });
+    assert.deepEqual((await client().get("/api/health")).body, { ok: true, push: { on: true, project: "test" }, calls: { relay: "none" } });
   });
 
   test("muted chats, thread replies and their own messages don't push", async () => {
@@ -1835,6 +1835,22 @@ describe("calls", () => {
     const ended = once(cSock, "call:ended");
     assert.equal((await client().post("/api/calls/decline", { token })).status, 204);
     assert.deepEqual([(await ended).callId, (await ended).status], [r.callId, "declined"]);
+  });
+
+  test("a call that never connects ends as failed, and the server log says what each side could reach", async () => {
+    const r = await ask(cSock, "call:invite", { conversationId: chat, kind: "video" });
+    assert.equal((await ask(dPhone, "call:accept", { callId: r.callId })).ok, true);
+    const ended = once(dPhone, "call:ended");
+    const warn = console.warn;
+    const logged = [];
+    console.warn = (...a) => logged.push(a.join(" "));
+    try {
+      cSock.emit("call:end", { callId: r.callId, failed: true, diag: { mine: ["host", "srflx", "unknown", "<b>"], theirs: ["host"], relay: false } });
+      assert.deepEqual([(await ended).status, (await ended).reason], ["failed", "connection"]);
+    } finally {
+      console.warn = warn;
+    }
+    assert.match(logged.join("\n"), new RegExp(`${r.callId} never connected \\(caller\\): own addresses host,srflx; the other side's host; relay offered: no`));
   });
 
   test("calls are only for one-to-one chats you're in", async () => {

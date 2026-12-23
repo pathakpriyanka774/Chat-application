@@ -49,6 +49,10 @@ export const env = Object.freeze({
   turnUsername: (process.env.TURN_USERNAME || "").trim(),
   turnCredential: (process.env.TURN_CREDENTIAL || "").trim(),
   turnSecret: (process.env.TURN_SECRET || "").trim(),
+  // Or Cloudflare's TURN service (1,000 GB a month free): a TURN key's id and API token.
+  cloudflareTurnKeyId: (process.env.CLOUDFLARE_TURN_KEY_ID || "").trim(),
+  cloudflareTurnToken: (process.env.CLOUDFLARE_TURN_API_TOKEN || "").trim(),
+  cloudflareTurnApi: (process.env.CLOUDFLARE_TURN_API || "https://rtc.live.cloudflare.com").replace(/\/+$/, ""),
   clientDist: path.resolve(root, "../client/dist"),
   cookieName: "cc_session",
 });

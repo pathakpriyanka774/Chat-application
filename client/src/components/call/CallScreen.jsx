@@ -80,7 +80,8 @@ function Stage({ call }) {
   const elapsed = useElapsed(call.startedAt);
   const live = ["connecting", "active", "reconnecting"].includes(call.phase);
   const video = call.kind === "video";
-  const remoteVideo = video && live && call.peerCamera && call.remote?.getVideoTracks().length > 0;
+  // Their picture once the call is through (before, the video would be an empty frame).
+  const remoteVideo = video && (call.phase === "active" || call.phase === "reconnecting") && call.peerCamera && call.remote?.getVideoTracks().length > 0;
   // Until the call connects, my own camera fills the screen; after, it sits in a corner.
   const selfFull = video && !remoteVideo && !call.cameraOff && call.local && ["preparing", "outgoing", "answering", "connecting"].includes(call.phase);
   const selfCorner = video && live && !selfFull && !call.cameraOff && call.local;
