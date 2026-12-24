@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { env } from "../config/env.js";
+import { checkRelay } from "./turn-check.js";
 
 /**
  * Where calls find a way between two devices (WebRTC "ICE servers").
@@ -19,6 +20,13 @@ const PASSWORD_HOURS = 6;
 const CLOUDFLARE_TTL_S = 24 * 3600;
 const CLOUDFLARE_REUSE_MS = 12 * 3600_000; // half their life: a call that starts late still has hours left
 const CLOUDFLARE_RETRY_MS = 60_000;
+
+/** Addresses a browser accepts. One bad entry (a typo, a stray quote) makes the phone refuse them all. */
+const valid = (u) => /^(stun|turns?):[^\s"'`,]+$/.test(u);
+const relayUrls = env.turnUrls.filter(valid);
+const stunUrls = env.stunUrls.filter(valid);
+for (const u of [...env.turnUrls, ...env.stunUrls].filter((u) => !valid(u)))
+  console.warn(`[calls] left out "${u}": not a STUN or TURN address (they start with stun:, turn: or turns:)`);
 
 let cloudflareCache = null; // { servers, until }
 let cloudflarePending = null;
@@ -62,17 +70,17 @@ function cloudflare() {
 }
 
 export async function iceServers(userId) {
-  const servers = [{ urls: env.stunUrls }];
+  const servers = stunUrls.length ? [{ urls: stunUrls }] : [];
   if (usesCloudflare()) {
     const relay = await cloudflare();
     if (relay) servers.push(...relay);
-  } else if (env.turnUrls.length) {
+  } else if (relayUrls.length) {
     if (env.turnSecret) {
       const username = `${Math.floor(Date.now() / 1000) + PASSWORD_HOURS * 3600}:${userId}`;
       const credential = crypto.createHmac("sha1", env.turnSecret).update(username).digest("base64");
-      servers.push({ urls: env.turnUrls, username, credential });
+      servers.push({ urls: relayUrls, username, credential });
     } else if (env.turnUsername) {
-      servers.push({ urls: env.turnUrls, username: env.turnUsername, credential: env.turnCredential });
+      servers.push({ urls: relayUrls, username: env.turnUsername, credential: env.turnCredential });
     }
   }
   return servers;
@@ -81,8 +89,31 @@ export async function iceServers(userId) {
 /** Which relay calls can use: "cloudflare", "turn", or "none" (STUN only). */
 export function relayKind() {
   if (usesCloudflare()) return "cloudflare";
-  if (env.turnUrls.length && (env.turnSecret || env.turnUsername)) return "turn";
+  if (relayUrls.length && (env.turnSecret || env.turnUsername)) return "turn";
   return "none";
 }
 
 export const relayConfigured = () => relayKind() !== "none";
+
+const CHECK_KEEP_MS = 10 * 60_000;
+let checked = null; // { result, at, pending }
+
+/**
+ * Whether the relay takes our credentials (see turn-check.js): "ok", "refused", "unreachable",
+ * "error", or "none" when no relay is set. Asked at most every ten minutes.
+ */
+export async function relayCheck() {
+  if (relayKind() === "none") return "none";
+  if (checked?.result && Date.now() - checked.at < CHECK_KEEP_MS) return checked.result;
+  if (!checked?.pending) {
+    const pending = (async () => {
+      const relay = (await iceServers("relay-check")).find((s) => s.username);
+      const result = relay ? await checkRelay(relay) : "refused"; // Cloudflare gave no credentials
+      if (result !== "ok") console.warn(`[calls] relay check: ${result}`);
+      checked = { result, at: Date.now() };
+      return result;
+    })();
+    checked = { ...checked, pending };
+  }
+  return checked.pending;
+}

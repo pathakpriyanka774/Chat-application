@@ -11,10 +11,16 @@ function required(name) {
   return value;
 }
 
+/** A value as typed into a hosting panel: without surrounding spaces or quotes ("…" or '…'). */
+const clean = (v) => {
+  const t = String(v ?? "").trim();
+  return /^(["'`]).*\1$/s.test(t) ? t.slice(1, -1).trim() : t;
+};
+
 const list = (v) =>
-  (v || "")
+  clean(v)
     .split(",")
-    .map((s) => s.trim())
+    .map(clean)
     .filter(Boolean);
 
 const nodeEnv = process.env.NODE_ENV || "development";
@@ -46,12 +52,12 @@ export const env = Object.freeze({
   // when two networks won't connect directly (often mobile data). Comma-separated URLs.
   stunUrls: list(process.env.STUN_URLS || "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302"),
   turnUrls: list(process.env.TURN_URLS),
-  turnUsername: (process.env.TURN_USERNAME || "").trim(),
-  turnCredential: (process.env.TURN_CREDENTIAL || "").trim(),
-  turnSecret: (process.env.TURN_SECRET || "").trim(),
+  turnUsername: clean(process.env.TURN_USERNAME),
+  turnCredential: clean(process.env.TURN_CREDENTIAL),
+  turnSecret: clean(process.env.TURN_SECRET),
   // Or Cloudflare's TURN service (1,000 GB a month free): a TURN key's id and API token.
-  cloudflareTurnKeyId: (process.env.CLOUDFLARE_TURN_KEY_ID || "").trim(),
-  cloudflareTurnToken: (process.env.CLOUDFLARE_TURN_API_TOKEN || "").trim(),
+  cloudflareTurnKeyId: clean(process.env.CLOUDFLARE_TURN_KEY_ID),
+  cloudflareTurnToken: clean(process.env.CLOUDFLARE_TURN_API_TOKEN),
   cloudflareTurnApi: (process.env.CLOUDFLARE_TURN_API || "https://rtc.live.cloudflare.com").replace(/\/+$/, ""),
   clientDist: path.resolve(root, "../client/dist"),
   cookieName: "cc_session",

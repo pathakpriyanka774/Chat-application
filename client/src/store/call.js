@@ -159,6 +159,13 @@ export const useCall = create((set, get) => {
 
   function connect(iceServers, offerer) {
     const callId = get().call.id;
+    // First, so a call can never sit on "Connecting…" for good, whatever goes wrong below.
+    timers.connect = setTimeout(() => {
+      if (link?.everConnected) return;
+      const relay = Boolean(link?.relayOffered);
+      get().hangUp({ failed: true, text: "Couldn't connect", diag: link?.diagnosis() ?? { mine: [], theirs: [], relay } });
+      explainFailure(relay);
+    }, CONNECT_MS);
     link = new CallLink({
       iceServers,
       offerer,
@@ -170,12 +177,6 @@ export const useCall = create((set, get) => {
     link.addLocal(local);
     for (const d of early.splice(0)) link.handle(d);
     if (offerer) link.offer().catch((err) => console.warn("[call]", err));
-    timers.connect = setTimeout(() => {
-      if (!link || link.everConnected) return;
-      const relay = link.relayOffered;
-      get().hangUp({ failed: true, text: "Couldn't connect", diag: link.diagnosis() });
-      explainFailure(relay);
-    }, CONNECT_MS);
   }
 
   const base = (fields) => ({

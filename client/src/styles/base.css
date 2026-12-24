@@ -301,11 +301,15 @@ textarea.input {
 .avatar.is-group {
   border-radius: 30%;
 }
+/* Pinned to the circle's own box: in the grid a tall photo would set the row's height and spill out as an oval. */
 .avatar > img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   border-radius: inherit;
   object-fit: cover;
+  object-position: center 30%; /* faces sit in the upper part of most portraits */
 }
 .avatar .presence {
   position: absolute;

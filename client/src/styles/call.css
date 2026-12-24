@@ -197,8 +197,11 @@ video[data-mirror] {
   justify-self: center;
   display: flex;
   align-items: center;
-  gap: clamp(12px, 4vw, 22px);
-  padding: 12px clamp(12px, 3vw, 20px);
+  /* Five buttons on a 360px-wide phone: they shrink with the screen rather than run off its edge. */
+  --call-btn-size: clamp(44px, 13vw, 56px);
+  gap: clamp(8px, 2.6vw, 22px);
+  padding: 10px clamp(8px, 2.6vw, 20px);
+  max-width: 100%;
   border-radius: var(--r-pill);
   background: rgba(0, 0, 0, 0.22);
   backdrop-filter: blur(14px);
@@ -213,10 +216,11 @@ video[data-mirror] {
   padding-bottom: clamp(8px, 4vh, 40px);
 }
 .call-btn {
+  flex: none;
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: var(--call-btn-size, 56px);
+  height: var(--call-btn-size, 56px);
   border-radius: 50%;
   color: var(--call-text);
   background: var(--call-btn);

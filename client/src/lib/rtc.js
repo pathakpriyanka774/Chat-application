@@ -23,6 +23,32 @@ export function mediaConstraints(kind, facingMode = "user") {
   };
 }
 
+/**
+ * A connection with these servers. The browser refuses the whole list over one bad address
+ * (a typo, a stray quote from the server's settings), so: only well-formed ones, and if it
+ * still refuses, each that it takes on its own. Without servers, devices on one network still meet.
+ */
+function openPeer(iceServers) {
+  const options = (servers) => ({ iceServers: servers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
+  const servers = (iceServers || [])
+    .map((s) => ({ ...s, urls: [].concat(s?.urls || []).map((u) => String(u).trim().replace(/^["'`]+|["'`]+$/g, "")).filter((u) => /^(stun|turns?):[^\s"'`]+$/.test(u)) }))
+    .filter((s) => s.urls.length);
+  try {
+    return { pc: new RTCPeerConnection(options(servers)), servers };
+  } catch (err) {
+    console.warn("[call] connection servers refused:", err?.message || err);
+    const taken = servers.filter((s) => {
+      try {
+        new RTCPeerConnection(options([s])).close();
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    return { pc: new RTCPeerConnection(options(taken)), servers: taken };
+  }
+}
+
 /** "candidate:… typ srflx …" → "srflx". */
 const kindOf = (line) => /\btyp (\w+)/.exec(line || "")?.[1] || "unknown";
 
@@ -41,10 +67,11 @@ export class CallLink {
     this.outbox = [];
     this.closed = false;
     this.everConnected = false;
-    this.relayOffered = iceServers.some((s) => s.username && [].concat(s.urls).some((u) => /^turns?:/.test(u)));
+    const { pc, servers } = openPeer(iceServers);
+    this.pc = pc;
+    this.relayOffered = servers.some((s) => s.username && s.urls.some((u) => /^turns?:/.test(u)));
     this.found = { mine: new Set(), theirs: new Set() }; // kinds of address: host, srflx (via STUN), relay
     this.remote = new MediaStream();
-    this.pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
 
     this.pc.onicecandidate = ({ candidate }) => {
       if (!candidate) return;

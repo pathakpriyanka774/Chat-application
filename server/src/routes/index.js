@@ -15,7 +15,7 @@ import * as saved from "../controllers/saved.controller.js";
 import { uploadFile } from "../controllers/upload.controller.js";
 import * as users from "../controllers/user.controller.js";
 import { requireAuth } from "../middleware/auth.js";
-import { relayKind } from "../services/ice.js";
+import { relayCheck, relayKind } from "../services/ice.js";
 import { pushStatus } from "../services/push.js";
 import { upload } from "../middleware/upload.js";
 import { validate } from "../middleware/validate.js";
@@ -38,8 +38,12 @@ const organizationLimiter = perPerson(15, 20, "Too many attempts, please try aga
 const router = Router();
 
 // push: whether the Android app gets notifications while closed, and what's wrong if not.
-// calls.relay: which relay calls can use ("cloudflare", "turn" or "none": STUN only).
-router.get("/health", async (_req, res) => res.json({ ok: true, push: await pushStatus(), calls: { relay: relayKind() } }));
+// calls.relay: which relay calls can use ("cloudflare", "turn" or "none": STUN only);
+// calls.check: whether it takes our credentials ("ok", "refused", "unreachable", "error").
+router.get("/health", async (_req, res) => {
+  const [push, check] = await Promise.all([pushStatus(), relayCheck()]);
+  res.json({ ok: true, push, calls: { relay: relayKind(), ...(check !== "none" && { check }) } });
+});
 
 // Auth
 router.post("/auth/register", authLimiter, validate(auth.registerSchema), auth.register);
