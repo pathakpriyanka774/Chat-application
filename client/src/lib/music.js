@@ -10,7 +10,7 @@ import { api, API_BASE } from "./api";
  *   WAV file that is encrypted and sent like the photo. The song itself never leaves it.
  */
 
-/** How long the music on a moment plays: a photo or words with music stay that long. */
+/** How long the music on a photo or words plays (they stay that long); on a video, as long as the video. */
 export const CLIP_SEC = 15;
 const RATE = 32000; // a cut part: mono, 32 kHz, 16 bit; about 1 MB for 15 seconds
 const MAX_SONG_BYTES = 40 * 1024 * 1024;
@@ -26,7 +26,7 @@ export const coverUrl = (url) => (typeof url === "string" && /^https:\/\/[a-z0-9
 /** The song's page on Apple Music (and nowhere else), for the credit on a moment. */
 export const songLink = (url) => (typeof url === "string" && /^https:\/\/music\.apple\.com\//i.test(url) ? url : null);
 
-export const clipLength = (duration) => Math.min(CLIP_SEC, duration);
+export const clipLength = (duration, want = CLIP_SEC) => Math.min(want, duration);
 
 export const timeLabel = (sec) => {
   const s = Math.max(0, Math.round(sec));

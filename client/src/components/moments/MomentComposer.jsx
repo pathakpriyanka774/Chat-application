@@ -1,28 +1,55 @@
-import { ImagePlus, Music, SendHorizontal, Type, X } from "lucide-react";
+import { ImagePlus, Music, SendHorizontal, Type, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSide } from "../../lib/access";
 import { formatBytes, plural } from "../../lib/format";
-import { useClip } from "../../lib/music";
+import { CLIP_SEC, useClip } from "../../lib/music";
+import { cutVideo, MIN_VIDEO_PART } from "../../lib/video-edit";
 import { MAX_BYTES, MAX_VIDEO_SEC, useMoments } from "../../store/moments";
 import { toast } from "../../store/toast";
 import { BACKGROUNDS, MAX_CAPTION, MAX_TEXT, textSize } from "./backgrounds";
 import { MusicPicker } from "./MusicPicker";
+import { VideoTrimmer } from "./VideoTrimmer";
 
 export function MomentComposer() {
   const composing = useMoments((s) => s.composing);
   return composing ? <Composer start={composing} /> : null;
 }
 
+/** A video's length in seconds (NaN when it can't be played). Recorded WebM files often say
+ * "Infinity" until the end is looked for, so it's looked for. */
 const videoLength = (url) =>
   new Promise((resolve) => {
     const v = document.createElement("video");
     v.preload = "metadata";
-    v.onloadedmetadata = () => resolve(v.duration);
-    v.onerror = () => resolve(NaN);
+    v.muted = true;
+    const done = (d) => {
+      v.onloadedmetadata = v.ondurationchange = v.onerror = null;
+      v.removeAttribute("src");
+      v.load();
+      resolve(d);
+    };
+    v.onloadedmetadata = () => {
+      if (Number.isFinite(v.duration)) return done(v.duration);
+      v.ondurationchange = () => Number.isFinite(v.duration) && done(v.duration);
+      v.currentTime = 1e9;
+    };
+    v.onerror = () => done(NaN);
+    setTimeout(() => done(Number.isFinite(v.duration) ? v.duration : NaN), 10000);
     v.src = url;
   });
 
-/** Words on a colour, or a photo or video with a caption. Tools at the top, one round send button. */
+/** Music fitted to how long it plays: the part keeps its place as far as it can. */
+const fitMusic = (m, want) => {
+  const length = Math.min(want, m.duration);
+  const start = Math.min(m.start, Math.max(0, m.duration - length));
+  return length === m.length && start === m.start ? m : { ...m, length, start };
+};
+
+/**
+ * Words on a colour, or a photo or video with a caption. Tools at the top, one round send button.
+ * A video of any length can be picked: the part to post (up to MAX_VIDEO_SEC) is chosen on a
+ * strip of its frames and cut, and made smaller when it needs to be, on this device.
+ */
 function Composer({ start }) {
   const side = useSide();
   const dialog = useRef(null);
@@ -31,13 +58,20 @@ function Composer({ start }) {
   const [mode, setMode] = useState("text");
   const [text, setText] = useState("");
   const [bg, setBg] = useState(() => Math.floor(Math.random() * BACKGROUNDS.length));
-  const [media, setMedia] = useState(null); // { file, url, kind }
+  const [media, setMedia] = useState(null); // { file, url, kind, duration (videos) }
+  const [part, setPart] = useState(null); // a video's part to post: { start, end } in seconds
+  const [sound, setSound] = useState(true); // a video keeps its own sound
+  const [preparing, setPreparing] = useState(false); // the video is being cut before it's sent
+  const preview = useRef(null);
   const [caption, setCaption] = useState("");
   const [progress, setProgress] = useState(null); // null, or 0..1 while sharing
   const [music, setMusic] = useState(null); // see MusicPicker.jsx
   const [picking, setPicking] = useState(false); // the music picker is open
   const busy = progress !== null;
-  const canHaveMusic = mode === "text" || media?.kind === "image"; // a video has its own sound
+  const isVideo = mode === "media" && media?.kind === "video";
+  // Music plays 15 seconds on words or a photo; with a video, as long as the video's part.
+  const musicWant = isVideo && part ? Math.max(MIN_VIDEO_PART, part.end - part.start) : CLIP_SEC;
+  useEffect(() => setMusic((m) => (m ? fitMusic(m, musicWant) : m)), [musicWant]);
 
   useEffect(() => {
     dialog.current.showModal();
@@ -48,7 +82,7 @@ function Composer({ start }) {
   const songUrl = music?.source === "song" ? music.src : null; // the same song with another part keeps its file
   useEffect(() => () => songUrl && URL.revokeObjectURL(songUrl), [songUrl]);
   // The chosen part plays over and over while composing, as it will for everyone.
-  useClip(canHaveMusic && music ? music.src : null, music?.start ?? 0, music?.length ?? 0, !picking && !busy);
+  useClip(music ? music.src : null, music?.start ?? 0, music?.length ?? 0, !picking && !busy);
 
   const close = () => useMoments.getState().compose(false);
 
@@ -56,13 +90,20 @@ function Composer({ start }) {
     if (!file) return;
     const kind = file.type.startsWith("video/") ? "video" : file.type.startsWith("image/") ? "image" : null;
     if (!kind) return toast.error("That's not a photo or video", "Moments can be a photo, a video or some words.");
-    if (file.size > MAX_BYTES) return toast.error(`${file.name} is too large`, `Moments can be up to ${formatBytes(MAX_BYTES)}.`);
+    // A photo too large is refused; a video of any size or length is cut and made smaller here.
+    if (kind === "image" && file.size > MAX_BYTES) return toast.error(`${file.name} is too large`, `Photos can be up to ${formatBytes(MAX_BYTES)}.`);
     const url = URL.createObjectURL(file);
-    if (kind === "video" && (await videoLength(url)) > MAX_VIDEO_SEC + 0.5) {
-      URL.revokeObjectURL(url);
-      return toast.error("That video is too long", `Moments can be up to ${MAX_VIDEO_SEC} seconds. Trim it and try again.`);
-    }
-    setMedia({ file, url, kind });
+    let duration = null;
+    if (kind === "video") {
+      duration = await videoLength(url);
+      if (!Number.isFinite(duration) || duration < MIN_VIDEO_PART / 2) {
+        URL.revokeObjectURL(url);
+        return toast.error("That video can't be played", "Try another one, or record it again.");
+      }
+      setPart({ start: 0, end: Math.min(duration, MAX_VIDEO_SEC) });
+      setSound(true);
+    } else setPart(null);
+    setMedia({ file, url, kind, duration });
     setMode("media");
   }
 
@@ -72,23 +113,40 @@ function Composer({ start }) {
   async function share() {
     if (!canShare) return;
     abort.current = new AbortController();
+    const signal = abort.current.signal;
     setProgress(0);
     try {
+      let file = media?.file;
+      let sendFrom = 0; // how much of the progress ring cutting a video takes
+      if (isVideo) {
+        setPreparing(true);
+        file = await cutVideo(media.file, {
+          ...part,
+          duration: media.duration,
+          keepSound: sound && !music,
+          maxBytes: MAX_BYTES,
+          onProgress: (p) => setProgress(p * 0.6),
+          signal,
+        });
+        setPreparing(false);
+        sendFrom = file === media.file ? 0 : 0.6;
+      }
       const { audience } = await useMoments.getState().share({
         side,
         kind: mode === "text" ? "text" : media.kind,
-        file: media?.file,
+        file,
         text: words,
         bg,
         caption: caption.trim(),
-        music: canHaveMusic ? music : null,
-        onProgress: (p) => setProgress(p * 0.95),
-        signal: abort.current.signal,
+        music,
+        onProgress: (p) => setProgress(sendFrom + p * (0.95 - sendFrom)),
+        signal,
       });
       toast.success("Moment shared", audience ? `${plural(audience, "person", "people")} can see it.` : "Only you can see it until you chat with someone.");
       close();
     } catch (err) {
       setProgress(null);
+      setPreparing(false);
       if (err.name !== "AbortError") toast.error("Couldn't share the moment", err.message);
     }
   }
@@ -140,17 +198,20 @@ function Composer({ start }) {
                 <Type size={19} />
               </button>
             )}
-            {canHaveMusic && (
-              <button
-                className={`mc-tool ${music ? "is-on" : ""}`}
-                onClick={() => setPicking(true)}
-                aria-label={music ? `Music: ${music.title}. Change` : "Add music"}
-                title="Music"
-                disabled={busy}
-              >
-                <Music size={19} />
+            {isVideo && !music && (
+              <button className="mc-tool" onClick={() => setSound((on) => !on)} aria-label={sound ? "Video sound on. Turn off" : "Video sound off. Turn on"} title={sound ? "Sound on" : "Sound off"} disabled={busy}>
+                {sound ? <Volume2 size={19} /> : <VolumeX size={19} />}
               </button>
             )}
+            <button
+              className={`mc-tool ${music ? "is-on" : ""}`}
+              onClick={() => setPicking(true)}
+              aria-label={music ? `Music: ${music.title}. Change` : "Add music"}
+              title="Music"
+              disabled={busy}
+            >
+              <Music size={19} />
+            </button>
             <button
               className="mc-tool"
               onClick={() => input.current.click()}
@@ -163,7 +224,7 @@ function Composer({ start }) {
           </span>
         </div>
 
-        {canHaveMusic && music && (
+        {music && (
           <div className="mc-tune">
             <button className="mc-tune-name" onClick={() => setPicking(true)} disabled={busy} aria-label={`Music: ${music.title}. Choose another part`}>
               <Music size={15} aria-hidden="true" />
@@ -195,7 +256,17 @@ function Composer({ start }) {
           </>
         ) : (
           <>
-            <div className="mc-media">{media.kind === "image" ? <img src={media.url} alt="" /> : <video src={media.url} autoPlay muted loop playsInline />}</div>
+            <div className="mc-media">
+              {media.kind === "image" ? <img src={media.url} alt="" /> : <video ref={preview} src={media.url} autoPlay muted={!sound || Boolean(music) || busy} playsInline />}
+            </div>
+            {isVideo && part && (
+              <VideoTrimmer file={media.file} url={media.url} duration={media.duration} part={part} max={MAX_VIDEO_SEC} video={preview} onChange={setPart} disabled={busy} />
+            )}
+            {preparing && (
+              <p className="mc-status" role="status">
+                Getting your video ready… {Math.round((progress / 0.6) * 100)}%
+              </p>
+            )}
             <div className="mc-foot">
               <input
                 className="mc-caption"
@@ -213,6 +284,7 @@ function Composer({ start }) {
         {picking && (
           <MusicPicker
             initial={music}
+            want={musicWant}
             onClose={() => setPicking(false)}
             onDone={(chosen) => {
               setMusic(chosen);

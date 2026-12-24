@@ -1631,7 +1631,7 @@ describe("moments", () => {
     assert.equal((await noa.get("/api/moments")).body.moments.some((m) => m._id === imageMoment._id), false);
   });
 
-  test("a photo's music is its own encrypted file, deleted with it; a video can't have any", async () => {
+  test("a photo's or a video's music is its own encrypted file, deleted with it", async () => {
     const upload = async (text, kind) => {
       const enc = await e2ee.encryptFile(new TextEncoder().encode(text));
       const form = new FormData();
@@ -1647,7 +1647,6 @@ describe("moments", () => {
     const f = { key: photo.enc.key, iv: photo.enc.iv, mime: "image/jpeg" };
     const m = { s: "song", title: "Night Drive", artist: "", dur: 15, f: { key: song.enc.key, iv: song.enc.iv, mime: "audio/wav" } };
 
-    assert.equal((await share(mia, [noa], { kind: "video", media, music, payload: { f } })).status, 400, "a video has its own sound");
     const missing = { url: `/uploads/${"a".repeat(32)}.bin`, size: 9 };
     assert.equal((await share(mia, [noa], { kind: "image", media, music: missing, payload: { f, m } })).status, 400, "the music must have been uploaded");
 
@@ -1662,6 +1661,23 @@ describe("moments", () => {
 
     assert.equal((await mia.del(`/api/moments/${live._id}`)).status, 204);
     for (const url of [photo.url, song.url]) assert.equal((await fetch(baseUrl + url, { headers: { cookie: noa.cookie } })).status, 404, "both files are gone");
+
+    // A video with music: the music plays instead of its sound.
+    const clip = await upload("mp4 bytes", "video");
+    const tune = await upload("thirty seconds of a song", "audio");
+    const v = await share(mia, [noa], {
+      kind: "video",
+      media: { url: clip.url, size: clip.size },
+      music: { url: tune.url, size: tune.size },
+      payload: { c: "", f: { key: clip.enc.key, iv: clip.enc.iv, mime: "video/mp4" }, m: { ...m, dur: 30, f: { key: tune.enc.key, iv: tune.enc.iv, mime: "audio/wav" } } },
+    });
+    assert.equal(v.status, 201, JSON.stringify(v.body));
+    const video = (await noa.get("/api/moments")).body.moments.find((x) => x._id === v.body.moment._id);
+    assert.equal(video.kind, "video");
+    assert.deepEqual(video.music, { url: tune.url, size: tune.size });
+    assert.equal((await view(noa, video)).m.dur, 30);
+    assert.equal((await mia.del(`/api/moments/${video._id}`)).status, 204);
+    for (const url of [clip.url, tune.url]) assert.equal((await fetch(baseUrl + url, { headers: { cookie: noa.cookie } })).status, 404, "both files are gone");
   });
 
   test("when the music library can't be reached, it says so (and moments still work)", async () => {

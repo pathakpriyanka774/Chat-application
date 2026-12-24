@@ -3,10 +3,14 @@ import { api } from "../lib/api";
 import * as e2ee from "../lib/e2ee";
 import { cutClip } from "../lib/music";
 
-/** How long a moment's photo or text is shown; a video plays to its end, up to MAX_VIDEO_SEC. */
+/**
+ * How long a moment's photo or text is shown; a video plays to its end. A video longer than
+ * MAX_VIDEO_SEC, or larger than MAX_BYTES, is cut to the part chosen (and made smaller) before
+ * it's sent: see lib/video-edit.js.
+ */
 export const SHOW_MS = 5500;
 export const MAX_VIDEO_SEC = 60;
-export const MAX_BYTES = 25 * 1024 * 1024;
+export const MAX_BYTES = 25 * 1024 * 1024; // as the server's MAX_UPLOAD_MB
 const MAX_SIDE = 1600; // photos are scaled down to this before they're encrypted and sent
 
 /**
@@ -126,14 +130,15 @@ export const useMoments = create((set, get) => ({
    * Share for a day with the people I chat with on `side`. The file is encrypted and sent
    * first; everything said about it (caption, colours, its key) is sealed in the moment.
    *
-   * `music` (photos and words): { source: "library", track, start, length } names a song of
+   * `music`: { source: "library", track, start, length } names a song of
    * the library (Apple); { source: "song", buffer, title, start, length } is the person's own
-   * song, of which only that part is cut, encrypted and sent.
+   * song, of which only that part is cut, encrypted and sent. On a video it plays instead of the
+   * video's own sound, over and over when the video is longer.
    */
   async share({ side, kind, file, text, bg, caption, music, onProgress, signal }) {
     const { users } = await api(`/moments/audience?side=${side}`);
     let media, payload, tune, musicFile;
-    if (music && kind !== "video") {
+    if (music) {
       const length = Math.round(music.length * 10) / 10;
       if (music.source === "song") {
         const clip = await cutClip(music.buffer, music.start, length);

@@ -701,6 +701,145 @@
 .mc-media + .mc-foot {
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
 }
+
+/* A video's part to post: frames along it, a window with a handle at each end (VideoTrimmer.jsx) */
+.vt {
+  position: relative;
+  z-index: 1;
+  margin-top: auto;
+  padding: 32px 30px 0;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+  user-select: none;
+  -webkit-user-select: none;
+}
+.vt ~ .mc-foot {
+  margin-top: 0;
+  background: rgba(0, 0, 0, 0.55);
+}
+.vt-strip {
+  position: relative;
+  height: 52px;
+  touch-action: none;
+  cursor: pointer;
+}
+.vt-frames {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #26243d;
+}
+.vt-frames > * {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+}
+.vt-frames span:nth-child(odd) {
+  background: #2e2c48;
+}
+.vt-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(8, 7, 20, 0.66);
+  pointer-events: none;
+}
+.vt-shade:first-of-type {
+  border-radius: 8px 0 0 8px;
+}
+.vt-shade:last-of-type {
+  border-radius: 0 8px 8px 0;
+}
+.vt-window {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  border-block: 3px solid #fff;
+  cursor: grab;
+}
+.vt.is-dragging .vt-window {
+  cursor: grabbing;
+}
+.vt-handle {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 16px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.vt-handle.is-start {
+  right: 100%;
+  border-radius: 8px 0 0 8px;
+}
+.vt-handle.is-end {
+  left: 100%;
+  border-radius: 0 8px 8px 0;
+}
+.vt-handle::before {
+  /* a bigger place to hold it */
+  content: "";
+  position: absolute;
+  inset: -10px -12px;
+}
+.vt-handle::after {
+  content: "";
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: #15142a;
+  opacity: 0.55;
+}
+.vt-handle:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.vt-head {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.vt.is-dragging .vt-head {
+  opacity: 0;
+}
+.vt-time {
+  margin: 10px 0 0;
+  text-align: center;
+  color: #fff;
+  font-size: var(--fs-13);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+.vt-time small {
+  font-weight: 500;
+  opacity: 0.75;
+  font-size: inherit;
+}
+.mc-status {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 10px 14px 0;
+  text-align: center;
+  color: #fff;
+  font-size: var(--fs-13);
+  background: rgba(0, 0, 0, 0.55);
+}
+.mc-status ~ .mc-foot {
+  margin-top: 0;
+}
 .mc-caption {
   flex: 1;
   min-width: 0;

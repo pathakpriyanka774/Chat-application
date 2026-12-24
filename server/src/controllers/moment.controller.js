@@ -31,8 +31,7 @@ export const createSchema = z
     e2ee: e2eeSchema.extend({ ct: b64url(40_000) }),
     keys: z.array(keyEntry).min(1).max(MAX_AUDIENCE),
   })
-  .refine((m) => (m.kind === "text") === !m.media, { message: "Photos and videos need their file; text moments have none" })
-  .refine((m) => !m.music || m.kind !== "video", { message: "A video has its own sound" });
+  .refine((m) => (m.kind === "text") === !m.media, { message: "Photos and videos need their file; text moments have none" });
 
 const now = () => new Date();
 

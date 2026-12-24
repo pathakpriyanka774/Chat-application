@@ -409,8 +409,9 @@ function MomentContent({ m, video, audio, muted, onReady, onEnded }) {
   const failed = error || fileError || (payload && m.kind !== "text" && !file);
 
   // Music: a library song (Apple, by id, through our server) or the part of the owner's own song.
+  // On a video it plays instead of the video's sound, over and over if the video is longer.
   // (Moments from before Apple named songs of another library, "lib": they stay without music.)
-  const tune = payload && m.kind !== "video" && payload.m && (payload.m.s === "song" || (payload.m.s === "apple" && /^\d{1,15}$/.test(String(payload.m.id)))) ? payload.m : null;
+  const tune = payload && payload.m && (payload.m.s === "song" || (payload.m.s === "apple" && /^\d{1,15}$/.test(String(payload.m.id)))) ? payload.m : null;
   const tuneFile = useMemo(() => (tune?.s === "song" ? momentMusicFile(m, payload) : null), [m, payload, tune]);
   const { url: tuneUrl, error: tuneError } = useFileUrl(tuneFile, { enabled: Boolean(tuneFile) });
   const tuneSrc = tune ? (tune.s === "apple" ? streamUrl(tune.id) : tuneUrl) : null;
@@ -455,6 +456,16 @@ function MomentContent({ m, video, audio, muted, onReady, onEnded }) {
         }}
         onCanPlay={(e) => Math.abs(e.currentTarget.currentTime - tuneStart) < 1.5 && setHeard(true)}
         onSeeked={(e) => e.currentTarget.readyState >= 3 && setHeard(true)}
+        onTimeUpdate={(e) => {
+          const a = e.currentTarget;
+          if (m.kind === "video" && a.currentTime >= tuneStart + tuneLength - 0.05) a.currentTime = tuneStart;
+        }}
+        onEnded={(e) => {
+          if (m.kind !== "video") return; // a photo's or words' music ends with them
+          const a = e.currentTarget;
+          a.currentTime = tuneStart;
+          a.play().catch(() => {});
+        }}
         onError={() => setHeard(true)}
       />
       <p className="mv-music">
@@ -503,7 +514,7 @@ function MomentContent({ m, video, audio, muted, onReady, onEnded }) {
           <img src={url} alt={payload.c || "Photo"} draggable="false" onLoad={() => setSeen(true)} onError={() => setSeen(true)} />
         </>
       ) : (
-        <video ref={video} src={url} playsInline muted={muted} preload="auto" onLoadedData={() => setSeen(true)} onEnded={onEnded} />
+        <video ref={video} src={url} playsInline muted={muted || Boolean(tune)} preload="auto" onLoadedData={() => setSeen(true)} onEnded={onEnded} />
       )}
       {payload.c && <p className="mv-caption">{payload.c}</p>}
       {tuneEl}

@@ -2,14 +2,14 @@ import { ChevronLeft, FileAudio, Music, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { deviceMusic } from "../../lib/device-music";
 import { ANDROID } from "../../lib/platform";
-import { clipLength, coverUrl, patternOf, peaksOf, readSong, searchMusic, songLink, streamUrl, timeLabel, titleOf, useClip } from "../../lib/music";
+import { CLIP_SEC, clipLength, coverUrl, patternOf, peaksOf, readSong, searchMusic, songLink, streamUrl, timeLabel, titleOf, useClip } from "../../lib/music";
 
 /**
  * What a moment's music is while composing:
  * { source: "library" | "song", title, artist, cover, duration, start, length, src, bars,
  *   track (library) or buffer (song) }. `src` plays it here: the library's stream, or the song file.
  */
-export const libraryMusic = (track) => ({
+export const libraryMusic = (track, want) => ({
   source: "library",
   track,
   title: track.title,
@@ -18,13 +18,16 @@ export const libraryMusic = (track) => ({
   link: songLink(track.link),
   duration: track.duration,
   start: 0,
-  length: clipLength(track.duration),
+  length: clipLength(track.duration, want),
   src: streamUrl(track.id),
   bars: patternOf(track.id),
 });
 
-/** Pick music for a moment, then the part of it that plays. Lives inside the composer. */
-export function MusicPicker({ initial, onDone, onClose }) {
+/**
+ * Pick music for a moment, then the part of it that plays: `want` seconds of it (or all of it,
+ * when it's shorter). Lives inside the composer.
+ */
+export function MusicPicker({ initial, want = CLIP_SEC, onDone, onClose }) {
   const [choice, setChoice] = useState(initial);
   const [tab, setTab] = useState(initial?.source === "song" ? "song" : "library");
   const back = () => {
@@ -51,7 +54,7 @@ export function MusicPicker({ initial, onDone, onClose }) {
               Your music
             </button>
           </div>
-          {tab === "library" ? <Library onPick={(t) => setChoice(libraryMusic(t))} onYours={() => setTab("song")} /> : <YourMusic onPick={setChoice} />}
+          {tab === "library" ? <Library onPick={(t) => setChoice(libraryMusic(t, want))} onYours={() => setTab("song")} /> : <YourMusic want={want} onPick={setChoice} />}
         </>
       )}
     </div>
@@ -131,7 +134,7 @@ function Cover({ url }) {
   return url ? <img className="mm-cover" src={url} alt="" loading="lazy" /> : <span className="mm-cover is-empty" aria-hidden="true"><Music size={18} /></span>;
 }
 
-function YourMusic({ onPick }) {
+function YourMusic({ want, onPick }) {
   const input = useRef(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState(null);
@@ -149,7 +152,7 @@ function YourMusic({ onPick }) {
         cover: null,
         duration: buffer.duration,
         start: 0,
-        length: clipLength(buffer.duration),
+        length: clipLength(buffer.duration, want),
         src: URL.createObjectURL(file),
         bars: peaksOf(buffer),
       });
@@ -174,7 +177,7 @@ function YourMusic({ onPick }) {
   if (deviceMusic.list) {
     return (
       <>
-        <PhoneSongs reading={reading} error={error} onChooseFile={() => input.current.click()} onPick={async (song) => {
+        <PhoneSongs want={want} reading={reading} error={error} onChooseFile={() => input.current.click()} onPick={async (song) => {
           setError(null);
           setReading(song.id);
           try {
@@ -193,7 +196,7 @@ function YourMusic({ onPick }) {
       <div className="mm-note">
         <FileAudio size={30} aria-hidden="true" />
         <p>
-          Use a song from your {ANDROID ? "phone" : "device"}. Only the {clipLength(Infinity)} seconds you choose are shared.
+          Use a song from your {ANDROID ? "phone" : "device"}. Only the {Math.round(want)} seconds you choose are shared.
         </p>
         {error && <p className="mm-error">{error}</p>}
         <button className="btn btn-primary" onClick={() => input.current.click()} disabled={reading}>
@@ -206,7 +209,7 @@ function YourMusic({ onPick }) {
 }
 
 /** The songs on the phone (Android): search them, tap one. */
-function PhoneSongs({ reading, error, onPick, onChooseFile }) {
+function PhoneSongs({ want, reading, error, onPick, onChooseFile }) {
   const [state, setState] = useState({ loading: true, songs: [], denied: false, error: null });
   const [q, setQ] = useState("");
   const load = () => {
@@ -280,7 +283,7 @@ function PhoneSongs({ reading, error, onPick, onChooseFile }) {
           ))
         )}
       </div>
-      <p className="mm-credit">Only the {clipLength(Infinity)} seconds you choose are shared.</p>
+      <p className="mm-credit">Only the {Math.round(want)} seconds you choose are shared.</p>
     </>
   );
 }
