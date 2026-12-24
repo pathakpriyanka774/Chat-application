@@ -126,8 +126,8 @@ export const useMoments = create((set, get) => ({
    * Share for a day with the people I chat with on `side`. The file is encrypted and sent
    * first; everything said about it (caption, colours, its key) is sealed in the moment.
    *
-   * `music` (photos and words): { source: "library", track, start, length } names a track of
-   * the free library; { source: "song", buffer, title, start, length } is the person's own
+   * `music` (photos and words): { source: "library", track, start, length } names a song of
+   * the library (Apple); { source: "song", buffer, title, start, length } is the person's own
    * song, of which only that part is cut, encrypted and sent.
    */
   async share({ side, kind, file, text, bg, caption, music, onProgress, signal }) {
@@ -139,10 +139,10 @@ export const useMoments = create((set, get) => ({
         const clip = await cutClip(music.buffer, music.start, length);
         const att = await e2ee.uploadEncrypted(clip, { kind: "audio", signal });
         musicFile = { url: att.url, size: att.size };
-        tune = { s: "song", title: music.title, artist: "", dur: length, f: { key: att.key, iv: att.iv, mime: att.mime } };
+        tune = { s: "song", title: music.title, artist: music.artist || "", dur: length, f: { key: att.key, iv: att.iv, mime: att.mime } };
       } else {
         const t = music.track;
-        tune = { s: "lib", id: t.id, title: t.title, artist: t.artist, cover: t.cover, license: t.license, start: Math.round(music.start * 10) / 10, dur: length };
+        tune = { s: "apple", id: t.id, title: t.title, artist: t.artist, cover: t.cover, link: t.link, start: Math.round(music.start * 10) / 10, dur: length };
       }
     }
     if (kind === "text") {

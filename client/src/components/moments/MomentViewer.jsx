@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useFileUrl } from "../../hooks/useFileUrl";
 import { fileUrl, momentFile, momentMusicFile, openMoment, openMomentComment } from "../../lib/e2ee";
-import { streamUrl } from "../../lib/music";
+import { songLink, streamUrl } from "../../lib/music";
 import { formatRelative, plural } from "../../lib/format";
 import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
@@ -408,12 +408,14 @@ function MomentContent({ m, video, audio, muted, onReady, onEnded }) {
   });
   const failed = error || fileError || (payload && m.kind !== "text" && !file);
 
-  // Music: a library track (by id, streamed through our server) or the part of the owner's own song.
-  const tune = payload && m.kind !== "video" && payload.m && (payload.m.s !== "lib" || /^\d{1,12}$/.test(String(payload.m.id))) ? payload.m : null;
+  // Music: a library song (Apple, by id, through our server) or the part of the owner's own song.
+  // (Moments from before Apple named songs of another library, "lib": they stay without music.)
+  const tune = payload && m.kind !== "video" && payload.m && (payload.m.s === "song" || (payload.m.s === "apple" && /^\d{1,15}$/.test(String(payload.m.id)))) ? payload.m : null;
   const tuneFile = useMemo(() => (tune?.s === "song" ? momentMusicFile(m, payload) : null), [m, payload, tune]);
   const { url: tuneUrl, error: tuneError } = useFileUrl(tuneFile, { enabled: Boolean(tuneFile) });
-  const tuneSrc = tune ? (tune.s === "lib" ? streamUrl(tune.id) : tuneUrl) : null;
-  const tuneStart = tune?.s === "lib" ? Math.max(0, Number(tune.start) || 0) : 0;
+  const tuneSrc = tune ? (tune.s === "apple" ? streamUrl(tune.id) : tuneUrl) : null;
+  const tuneStart = tune?.s === "apple" ? Math.max(0, Number(tune.start) || 0) : 0;
+  const tuneLink = tune?.s === "apple" ? songLink(tune.link) : null;
   const tuneLength = tune ? Math.min(MAX_TUNE_SEC, Math.max(1, Number(tune.dur) || 15)) : 0;
 
   const [seen, setSeen] = useState(false); // the picture or words are there
@@ -461,6 +463,11 @@ function MomentContent({ m, video, audio, muted, onReady, onEnded }) {
           {tune.title}
           {tune.artist && <small> · {tune.artist}</small>}
         </span>
+        {tuneLink && (
+          <a className="mv-music-link" href={tuneLink} target="_blank" rel="noreferrer" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+            Apple Music
+          </a>
+        )}
       </p>
     </>
   );

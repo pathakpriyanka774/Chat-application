@@ -10,185 +10,6 @@
   --moment-night: rgb(9 8 20);
 }
 
-/* ---------- The dock: a few faces beside "Chats" ---------- */
-.moments-dock {
-  margin-right: auto; /* stays beside the title; the buttons keep to the right */
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 4px;
-  border-radius: var(--r-pill);
-  border: 1.5px solid var(--line-strong);
-  background: var(--paper);
-  transition:
-    transform var(--fast) var(--ease),
-    box-shadow var(--fast);
-}
-.moments-dock:hover {
-  transform: translateY(-1px);
-}
-.moments-dock:focus-visible {
-  outline: 2px solid var(--iris);
-  outline-offset: 2px;
-}
-.moments-dock.has-new {
-  border-color: transparent;
-  background:
-    linear-gradient(var(--paper), var(--paper)) padding-box,
-    var(--moment-grad) border-box;
-  box-shadow: 0 6px 16px -8px var(--moment-b);
-}
-.moments-dock.is-empty {
-  width: 34px;
-  padding: 0;
-  justify-content: center;
-  color: var(--iris-text);
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--iris) 55%, transparent);
-}
-.dock-faces {
-  display: flex;
-}
-.dock-face {
-  display: grid;
-  padding: 1.5px;
-  border-radius: 50%;
-  background: var(--text-3);
-}
-.dock-face.is-new {
-  background: var(--moment-grad);
-}
-.dock-face + .dock-face {
-  margin-left: -9px;
-}
-.dock-face .avatar {
-  box-shadow: 0 0 0 1.5px var(--paper);
-}
-.dock-count {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  margin-right: 2px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-pill);
-  background: var(--moment-grad);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-}
-@media (max-width: 370px) {
-  .dock-face:nth-child(3) {
-    display: none;
-  }
-}
-
-/* ---------- The tray ---------- */
-.moments-tray {
-  position: fixed;
-  z-index: 60;
-  width: min(320px, calc(100vw - 16px));
-  max-height: min(70dvh, 520px);
-  display: flex;
-  flex-direction: column;
-  border-radius: 18px;
-  background: var(--paper);
-  border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow-3);
-  overflow: hidden;
-  animation: pop var(--med) var(--ease);
-}
-.tray-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 14px 6px 18px;
-}
-.tray-head strong {
-  font-size: var(--fs-15);
-  color: var(--ink);
-}
-.tray-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 13px 0 9px;
-  border-radius: var(--r-pill);
-  background: var(--moment-grad);
-  color: #fff;
-  font-size: var(--fs-13);
-  font-weight: 700;
-  transition: transform var(--fast) var(--ease);
-}
-.tray-add:hover {
-  transform: scale(1.04);
-}
-.tray-scroll {
-  overflow-y: auto;
-  padding: 0 8px 10px;
-}
-.tray-scroll h3 {
-  margin: 0;
-  padding: 10px 10px 2px;
-  font-size: var(--fs-12);
-  font-weight: 600;
-  color: var(--text-3);
-}
-.tray-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 5px 10px;
-  border-radius: 12px;
-  text-align: left;
-  transition: background var(--fast);
-}
-.tray-row:hover,
-.tray-row:focus-visible {
-  background: var(--paper-2);
-  outline: 0;
-}
-.tray-text {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  line-height: 1.3;
-}
-.tray-text strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-14);
-  color: var(--text);
-}
-.tray-text small {
-  font-size: var(--fs-12);
-  color: var(--text-2);
-}
-.tray-stats {
-  display: flex;
-  gap: 10px;
-  font-size: var(--fs-12);
-  font-weight: 600;
-  color: var(--text-2);
-}
-.tray-stats span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.tray-empty {
-  margin: 6px 10px 6px;
-  font-size: var(--fs-13);
-  line-height: 1.45;
-  color: var(--text-2);
-}
-
 /* ---------- The Moments screen ---------- */
 .rail-badge.is-moments {
   background: var(--moment-grad);
@@ -985,6 +806,19 @@
 .moment-viewer.is-held .mv-music {
   opacity: 0;
 }
+/* The credit for a library song: its page on Apple Music */
+.mv-music-link {
+  flex: none;
+  margin-left: 2px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+  font-size: var(--fs-12);
+  font-weight: 600;
+  text-decoration: none;
+  pointer-events: auto;
+}
 .mc-tune {
   top: calc(64px + env(safe-area-inset-top));
   display: flex;
@@ -1206,6 +1040,29 @@
   border-top-color: var(--iris);
   animation: spin 0.8s linear infinite;
 }
+.mm-spinner.is-small {
+  width: 18px;
+  height: 18px;
+  border-width: 2px;
+}
+.mm-error-top {
+  margin: 4px 16px 8px;
+  font-size: var(--fs-13);
+}
+/* "Explicit", as music apps mark it */
+.mm-explicit {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 6px;
+  border-radius: 3px;
+  background: var(--text-3);
+  color: var(--paper);
+  font-size: 10px;
+  font-weight: 800;
+  vertical-align: 1px;
+}
 
 /* The trimmer: the song as bars, with the part that plays highlighted */
 .mm-trim {
@@ -1334,7 +1191,6 @@
   .moment-composer[open],
   .mv-sheet,
   .mv-quick,
-  .moments-tray,
   .mc-music {
     animation: none;
   }

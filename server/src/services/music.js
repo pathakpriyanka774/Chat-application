@@ -2,71 +2,110 @@ import { env } from "../config/env.js";
 import { HttpError } from "../utils/http.js";
 
 /**
- * The free music library for moments: Jamendo, whose tracks are Creative Commons licensed and
- * may be streamed through its API with the artist named. A moment keeps only a track's id;
- * its sound is streamed from Jamendo itself (see stream in controllers/music.controller.js),
- * so nothing is copied or changed.
+ * The music library for moments: Apple's iTunes Search API. Free, no key. Each song comes with
+ * a 30-second preview, and a moment plays a part of that preview (never the whole song), with
+ * the song credited and a link to it on Apple Music.
  *
- * Needs JAMENDO_CLIENT_ID (free, from https://devportal.jamendo.com). Without it the library
- * says it isn't set up, and moments can still take music from the person's own device.
+ * A moment keeps only a track's id; its sound is fetched from Apple by our server's redirect
+ * (stream in controllers/music.controller.js), so a moment can't make anyone's app load an
+ * address of its sender's choosing. With no search, the list is the country's top songs
+ * (Apple's charts feed). MUSIC_COUNTRY picks the store (default IN).
+ *
+ * Apple allows roughly 20 searches a minute from one server, so answers are kept for a while.
  */
 
-const SEARCH_TTL_MS = 10 * 60 * 1000;
-const TRACK_TTL_MS = 60 * 60 * 1000;
-const CACHE_MAX = 500;
+export const PREVIEW_SEC = 30;
+const SEARCH_TTL_MS = 30 * 60 * 1000;
+const TOP_TTL_MS = 3 * 60 * 60 * 1000;
+const TRACK_TTL_MS = 6 * 60 * 60 * 1000;
+const CACHE_MAX = 1000;
 const searches = new Map(); // query -> { at, tracks }
-const audio = new Map(); // track id -> { at, url }
-
-export const unavailable = () => new HttpError(503, "The music library isn't set up yet");
+const previews = new Map(); // track id -> { at, url }
 
 function remember(cache, key, value) {
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
   cache.set(key, { at: Date.now(), ...value });
 }
 
-async function jamendo(params) {
-  if (!env.jamendoClientId) throw unavailable();
-  const query = new URLSearchParams({ client_id: env.jamendoClientId, format: "json", audioformat: "mp32", imagesize: "200", ...params });
-  let body;
+const busy = () => new HttpError(503, "The music library is busy. Try again in a minute.");
+const down = () => new HttpError(502, "The music library didn't answer. Try again in a moment.");
+
+async function ask(url) {
+  let res;
   try {
-    const res = await fetch(`${env.jamendoApi}/tracks/?${query}`, { signal: AbortSignal.timeout(8000) });
-    body = await res.json();
+    res = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { accept: "application/json" } });
   } catch {
-    throw new HttpError(502, "The music library didn't answer. Try again in a moment.");
+    throw down();
   }
-  if (body?.headers?.status !== "success") {
-    console.warn("[music] Jamendo said:", body?.headers?.code, body?.headers?.error_message);
-    throw new HttpError(502, "The music library didn't answer. Try again in a moment.");
+  if (res.status === 403 || res.status === 429) {
+    console.warn("[music] Apple is limiting our searches for now");
+    throw busy();
   }
-  const tracks = (body.results || []).filter((t) => t.id && t.audio && Number(t.duration) > 0);
-  for (const t of tracks) remember(audio, String(t.id), { url: t.audio });
+  if (!res.ok) throw down();
+  try {
+    return await res.json();
+  } catch {
+    throw down();
+  }
+}
+
+/** Songs Apple can play a preview of, as the app needs them (no preview address: the app asks us by id). */
+function toTracks(results) {
+  const tracks = [];
+  for (const t of results || []) {
+    if (t?.kind !== "song" || !t.trackId || !/^https:\/\//.test(t.previewUrl || "")) continue;
+    const id = String(t.trackId);
+    remember(previews, id, { url: t.previewUrl });
+    tracks.push({
+      id,
+      title: String(t.trackName || "Untitled").slice(0, 120),
+      artist: String(t.artistName || "").slice(0, 120),
+      cover: typeof t.artworkUrl100 === "string" ? t.artworkUrl100.replace(/\/\d+x\d+bb\./, "/300x300bb.") : "",
+      duration: PREVIEW_SEC,
+      link: typeof t.trackViewUrl === "string" ? t.trackViewUrl : "",
+      explicit: t.trackExplicitness === "explicit",
+    });
+  }
   return tracks;
 }
 
-/** What the app needs of a track: no stream address, which the app gets from us by id. */
-const toTrack = (t) => ({
-  id: String(t.id),
-  title: String(t.name || "Untitled"),
-  artist: String(t.artist_name || ""),
-  cover: t.image || t.album_image || "",
-  duration: Math.round(Number(t.duration)),
-  license: t.license_ccurl || "",
-});
+const store = () => encodeURIComponent(env.musicCountry);
 
-/** Tracks for a search, or this week's popular ones for none. */
+async function search(q) {
+  const query = new URLSearchParams({ term: q, media: "music", entity: "song", limit: "30", country: env.musicCountry });
+  return toTracks((await ask(`${env.itunesApi}/search?${query}`)).results);
+}
+
+/** The country's most played songs right now: the chart has ids, a lookup has their previews. */
+async function top() {
+  const chart = await ask(`${env.appleChartsApi}/api/v2/${store().toLowerCase()}/music/most-played/30/songs.json`);
+  const ids = (chart?.feed?.results || []).map((r) => r.id).filter((id) => /^\d{1,15}$/.test(String(id)));
+  if (!ids.length) return [];
+  const found = toTracks((await ask(`${env.itunesApi}/lookup?id=${ids.join(",")}&country=${store()}`)).results);
+  const order = new Map(ids.map((id, i) => [String(id), i]));
+  return found.sort((a, b) => order.get(a.id) - order.get(b.id));
+}
+
+/** Songs for a search, or the top songs for none. */
 export async function searchTracks(q = "") {
-  const key = q.toLowerCase();
+  const key = q.trim().toLowerCase();
   const hit = searches.get(key);
-  if (hit && Date.now() - hit.at < SEARCH_TTL_MS) return hit.tracks;
-  const tracks = (await jamendo(q ? { search: q, limit: "30" } : { order: "popularity_week", limit: "30" })).map(toTrack);
+  if (hit && Date.now() - hit.at < (key ? SEARCH_TTL_MS : TOP_TTL_MS)) return hit.tracks;
+  const tracks = key ? await search(q.trim()) : await top();
   remember(searches, key, { tracks });
   return tracks;
 }
 
-/** Where a track's sound is, or null if Jamendo doesn't know it. */
+/** Where a song's preview is, or null if Apple doesn't know it. */
 export async function trackAudio(id) {
-  const hit = audio.get(id);
+  const hit = previews.get(id);
   if (hit && Date.now() - hit.at < TRACK_TTL_MS) return hit.url;
-  const [t] = await jamendo({ id });
-  return t?.audio ?? null;
+  const [t] = toTracks((await ask(`${env.itunesApi}/lookup?id=${id}&country=${store()}`)).results);
+  return t ? previews.get(t.id).url : null;
+}
+
+/** For tests. */
+export function forgetMusic() {
+  searches.clear();
+  previews.clear();
 }

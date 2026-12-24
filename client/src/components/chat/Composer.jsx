@@ -4,6 +4,7 @@ import { uploadEncrypted } from "../../lib/e2ee";
 import { fileExt, formatBytes, formatDuration } from "../../lib/format";
 import { analyseAudio, imageSize, isImageFile, isVideoFile, videoSize } from "../../lib/media";
 import { messagePreview } from "../../lib/preview";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ANDROID } from "../../lib/platform";
 import { emit } from "../../lib/socket";
 import { useVoiceRecorder } from "../../hooks/useVoiceRecorder";
@@ -13,7 +14,6 @@ import { isFileItem, itemAttachment, itemText, useSaved } from "../../store/save
 import { toast } from "../../store/toast";
 import { useUI } from "../../store/ui";
 import { EmojiPicker } from "../common/EmojiPicker";
-import { Popover } from "../common/Popover";
 import { SecureImage } from "../common/SecureImage";
 
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -32,9 +32,10 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
   const editing = state?.editing;
   const [text, setText] = useState("");
   const [files, setFiles] = useState([]);
-  const [emojiAnchor, setEmojiAnchor] = useState(null);
-  // Android app: emojis take the keyboard's place below the message box, as in other chat apps.
+  // Emojis open below the message box. On touch screens they take the on-screen keyboard's place,
+  // as in other chat apps; with a mouse and keyboard, typing carries on while they're open.
   const [emojiDock, setEmojiDock] = useState(false);
+  const touch = useMediaQuery("(pointer: coarse)") || ANDROID;
   const dock = useRef(null);
   const [sendingVoice, setSendingVoice] = useState(false);
   const input = useRef(null);
@@ -189,7 +190,10 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
   }
 
   function onKeyDown(e) {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterToSend) {
+    if (e.key === "Escape" && emojiDock) {
+      e.preventDefault();
+      setEmojiDock(false);
+    } else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterToSend) {
       e.preventDefault();
       send();
     } else if (e.key === "Escape" && (replyTo || editing)) {
@@ -243,25 +247,25 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
 
   const recording = recorder.state === "recording" || sendingVoice;
 
-  /** An emoji where the cursor is. With the panel open the keyboard stays down. */
+  /** An emoji where the cursor is. On touch screens the keyboard stays down. */
   function insertEmoji(emoji) {
     const el = input.current;
     const start = el?.selectionStart ?? text.length;
     const end = el?.selectionEnd ?? text.length;
     setText((t) => (t.slice(0, start) + emoji + t.slice(end)).slice(0, MAX_TEXT));
     requestAnimationFrame(() => {
-      if (!emojiDock) el?.focus();
+      if (!touch) el?.focus();
       el?.setSelectionRange(start + emoji.length, start + emoji.length);
     });
   }
 
-  function toggleEmoji(e) {
-    if (!ANDROID) return setEmojiAnchor(emojiAnchor ? null : e.currentTarget);
+  function toggleEmoji() {
     if (emojiDock) {
       setEmojiDock(false);
-      input.current?.focus(); // back to the keyboard
+      input.current?.focus(); // back to typing (on touch screens: the keyboard comes back)
     } else {
-      input.current?.blur(); // the keyboard goes, the panel takes its place
+      if (touch) input.current?.blur(); // the keyboard goes, the panel takes its place
+      else input.current?.focus();
       setEmojiDock(true);
     }
   }
@@ -354,7 +358,7 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
               placeholder={editing ? "Edit your message" : placeholder}
               onChange={onChange}
               onKeyDown={onKeyDown}
-              onFocus={() => setEmojiDock(false)} // typing again: the keyboard takes its place back
+              onFocus={() => touch && setEmojiDock(false)} // typing again: the keyboard takes its place back
               onPaste={(e) => {
                 const pasted = [...e.clipboardData.files];
                 if (pasted.length) {
@@ -367,11 +371,11 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
             <button
               className="icon-btn"
               onClick={toggleEmoji}
-              aria-label={emojiDock ? "Show keyboard" : "Insert emoji"}
-              aria-expanded={ANDROID ? emojiDock : undefined}
-              title={emojiDock ? "Keyboard" : "Emoji"}
+              aria-label={emojiDock ? (touch ? "Show keyboard" : "Close emojis") : "Insert emoji"}
+              aria-expanded={emojiDock}
+              title={emojiDock ? (touch ? "Keyboard" : "Close emojis") : "Emoji"}
             >
-              {emojiDock ? <Keyboard size={19} /> : <Smile size={19} />}
+              {emojiDock ? touch ? <Keyboard size={19} /> : <X size={19} /> : <Smile size={19} />}
             </button>
             {/* Sending leaves the focus in the text box, so a phone's keyboard stays open. */}
             {canSend || editing || !recorder.supported ? (
@@ -387,14 +391,15 @@ export function Composer({ ref, convId, threadRoot = null, composerKey, placehol
         )}
       </div>
 
-      {emojiAnchor && (
-        <Popover anchor={emojiAnchor} onClose={() => setEmojiAnchor(null)} placement="top-end" className="menu emoji-pop" role="dialog">
-          <EmojiPicker onPick={insertEmoji} />
-        </Popover>
-      )}
       {emojiDock && !recording && (
-        <div ref={dock} className="emoji-dock" role="dialog" aria-label="Emoji">
-          <EmojiPicker onPick={insertEmoji} docked />
+        <div
+          ref={dock}
+          className="emoji-dock"
+          role="dialog"
+          aria-label="Emoji"
+          onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), setEmojiDock(false), input.current?.focus())}
+        >
+          <EmojiPicker onPick={insertEmoji} docked search={!touch} />
         </div>
       )}
     </div>

@@ -1,7 +1,8 @@
 import { ChevronLeft, FileAudio, Music, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { deviceMusic } from "../../lib/device-music";
 import { ANDROID } from "../../lib/platform";
-import { clipLength, coverUrl, patternOf, peaksOf, readSong, searchMusic, streamUrl, timeLabel, titleOf, useClip } from "../../lib/music";
+import { clipLength, coverUrl, patternOf, peaksOf, readSong, searchMusic, songLink, streamUrl, timeLabel, titleOf, useClip } from "../../lib/music";
 
 /**
  * What a moment's music is while composing:
@@ -14,6 +15,7 @@ export const libraryMusic = (track) => ({
   title: track.title,
   artist: track.artist,
   cover: coverUrl(track.cover),
+  link: songLink(track.link),
   duration: track.duration,
   start: 0,
   length: clipLength(track.duration),
@@ -76,7 +78,6 @@ function Library({ onPick, onYours }) {
     };
   }, [q]);
 
-  const missing = state.error?.status === 503;
   return (
     <>
       <label className="mm-search">
@@ -86,7 +87,7 @@ function Library({ onPick, onYours }) {
       <div className="mm-list">
         {state.error ? (
           <div className="mm-note">
-            <p>{missing ? "The music library isn't set up yet." : state.error.message}</p>
+            <p>{state.error.message}</p>
             <button className="btn btn-ghost" onClick={onYours}>
               Use a song of yours
             </button>
@@ -101,21 +102,27 @@ function Library({ onPick, onYours }) {
           </div>
         ) : (
           <>
-            {!q.trim() && <p className="mm-label">Popular this week</p>}
+            {!q.trim() && <p className="mm-label">Top songs right now</p>}
             {state.tracks.map((t) => (
               <button key={t.id} className="mm-track" onClick={() => onPick(t)}>
                 <Cover url={coverUrl(t.cover)} />
                 <span className="mm-track-text">
-                  <strong>{t.title}</strong>
+                  <strong>
+                    {t.title}
+                    {t.explicit && (
+                      <span className="mm-explicit" title="Explicit" aria-label="Explicit">
+                        E
+                      </span>
+                    )}
+                  </strong>
                   <small>{t.artist}</small>
                 </span>
-                <small className="mm-time">{timeLabel(t.duration)}</small>
               </button>
             ))}
           </>
         )}
       </div>
-      {!state.error && <p className="mm-credit">Free music from Jamendo, shared by its artists under Creative Commons.</p>}
+      {!state.error && <p className="mm-credit">Songs and 30-second previews from Apple Music.</p>}
     </>
   );
 }
@@ -128,17 +135,17 @@ function YourMusic({ onPick }) {
   const input = useRef(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState(null);
-  async function pick(file) {
+  async function pick(file, song) {
     if (!file) return;
     setError(null);
-    setReading(true);
+    setReading(song?.id ?? true);
     try {
       const buffer = await readSong(file);
       onPick({
         source: "song",
         buffer,
-        title: titleOf(file.name),
-        artist: "",
+        title: song?.title || titleOf(file.name),
+        artist: song?.artist || "",
         cover: null,
         duration: buffer.duration,
         start: 0,
@@ -151,29 +158,130 @@ function YourMusic({ onPick }) {
       setReading(false);
     }
   }
+  const chooser = (
+    <input
+      ref={input}
+      type="file"
+      accept="audio/*"
+      hidden
+      onChange={(e) => {
+        pick(e.target.files[0]);
+        e.target.value = "";
+      }}
+    />
+  );
+  // The Android app lists the phone's songs, like a music app; elsewhere, a file chooser.
+  if (deviceMusic.list) {
+    return (
+      <>
+        <PhoneSongs reading={reading} error={error} onChooseFile={() => input.current.click()} onPick={async (song) => {
+          setError(null);
+          setReading(song.id);
+          try {
+            await pick(await deviceMusic.open(song), song);
+          } catch (err) {
+            setError(err.message || "That song can't be opened.");
+            setReading(false);
+          }
+        }} />
+        {chooser}
+      </>
+    );
+  }
   return (
     <div className="mm-list">
       <div className="mm-note">
         <FileAudio size={30} aria-hidden="true" />
         <p>
-          Use a song from your {ANDROID ? "phone" : "device"}. Only the {clipLength(Infinity)} seconds you choose are shared, encrypted like the photo.
+          Use a song from your {ANDROID ? "phone" : "device"}. Only the {clipLength(Infinity)} seconds you choose are shared.
         </p>
         {error && <p className="mm-error">{error}</p>}
         <button className="btn btn-primary" onClick={() => input.current.click()} disabled={reading}>
           {reading ? "Reading the song…" : "Choose a song"}
         </button>
       </div>
-      <input
-        ref={input}
-        type="file"
-        accept="audio/*"
-        hidden
-        onChange={(e) => {
-          pick(e.target.files[0]);
-          e.target.value = "";
-        }}
-      />
+      {chooser}
     </div>
+  );
+}
+
+/** The songs on the phone (Android): search them, tap one. */
+function PhoneSongs({ reading, error, onPick, onChooseFile }) {
+  const [state, setState] = useState({ loading: true, songs: [], denied: false, error: null });
+  const [q, setQ] = useState("");
+  const load = () => {
+    setState((s) => ({ ...s, loading: true }));
+    deviceMusic.list().then(
+      (songs) => setState({ loading: false, songs, denied: false, error: null }),
+      (err) => setState({ loading: false, songs: [], denied: Boolean(err?.denied), error: err?.message || "Your songs can't be read." }),
+    );
+  };
+  useEffect(load, []);
+  const shown = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return words.length ? state.songs.filter((s) => words.every((w) => `${s.title} ${s.artist}`.toLowerCase().includes(w))) : state.songs;
+  }, [q, state.songs]);
+
+  if (state.loading) {
+    return (
+      <div className="mm-list">
+        <div className="mm-note">
+          <span className="mm-spinner" aria-label="Loading" />
+        </div>
+      </div>
+    );
+  }
+  if (state.error || !state.songs.length) {
+    return (
+      <div className="mm-list">
+        <div className="mm-note">
+          <FileAudio size={30} aria-hidden="true" />
+          <p>
+            {state.denied
+              ? "ChitChat needs your permission to show the songs on your phone."
+              : state.error || "No songs on this phone yet."}
+          </p>
+          {state.denied && (
+            <button className="btn btn-primary" onClick={load}>
+              Allow
+            </button>
+          )}
+          <button className="btn btn-ghost" onClick={onChooseFile}>
+            Choose a file instead
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <>
+      <label className="mm-search">
+        <Search size={17} aria-hidden="true" />
+        <input value={q} onChange={(e) => setQ(e.target.value.slice(0, 80))} placeholder="Search your songs" aria-label="Search your songs" enterKeyHint="search" />
+      </label>
+      <div className="mm-list">
+        {error && <p className="mm-error mm-error-top">{error}</p>}
+        {!shown.length ? (
+          <div className="mm-note">
+            <p>No songs for “{q.trim()}”.</p>
+          </div>
+        ) : (
+          shown.map((s) => (
+            <button key={s.id} className="mm-track" onClick={() => onPick(s)} disabled={Boolean(reading)}>
+              <span className="mm-cover is-empty" aria-hidden="true">
+                {reading === s.id ? <span className="mm-spinner is-small" /> : <Music size={18} />}
+              </span>
+              <span className="mm-track-text">
+                <strong>{s.title}</strong>
+                <small>{s.artist}</small>
+              </span>
+              <small className="mm-time">{timeLabel(s.duration)}</small>
+            </button>
+          ))
+        )}
+      </div>
+      <p className="mm-credit">Only the {clipLength(Infinity)} seconds you choose are shared.</p>
+    </>
   );
 }
 

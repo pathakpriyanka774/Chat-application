@@ -17,7 +17,9 @@ const base = process.env.TEST_MONGO_URL || "mongodb://127.0.0.1:27017";
 process.env.MONGO_URL = `${base.replace(/\/$/, "")}/chitchat_test_${process.pid}`;
 process.env.JWT_SECRET = "test-secret-" + "x".repeat(32);
 process.env.NODE_ENV = "test";
-process.env.JAMENDO_CLIENT_ID = ""; // the music library stays off: its test checks the "not set up" answer
+// Apple's music library, out of reach (nothing listens there): the tests never go to the internet.
+process.env.ITUNES_API = "http://127.0.0.1:9";
+process.env.APPLE_CHARTS_API = "http://127.0.0.1:9";
 process.env.TRUST_PROXY = "1"; // so every test client can have its own address
 
 const { connectDB } = await import("../src/config/db.js");
@@ -1662,11 +1664,11 @@ describe("moments", () => {
     for (const url of [photo.url, song.url]) assert.equal((await fetch(baseUrl + url, { headers: { cookie: noa.cookie } })).status, 404, "both files are gone");
   });
 
-  test("the free music library says when it isn't set up", async () => {
+  test("when the music library can't be reached, it says so (and moments still work)", async () => {
     const r = await mia.get("/api/music?q=sunrise");
-    assert.equal(r.status, 503);
-    assert.match(r.body.message, /isn't set up/);
-    assert.equal((await mia.get("/api/music/123/stream")).status, 503);
+    assert.equal(r.status, 502);
+    assert.match(r.body.message, /didn't answer/);
+    assert.equal((await mia.get("/api/music/123/stream")).status, 502);
     assert.equal((await mia.get("/api/music/not-a-track/stream")).status, 404);
   });
 

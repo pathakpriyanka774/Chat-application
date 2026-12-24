@@ -5,8 +5,11 @@ import { useUI } from "../../store/ui";
 // ~300 KB — only downloaded the first time someone opens the picker.
 const Picker = lazy(() => import("emoji-picker-react"));
 
-/** `docked`: fills a panel in place of the keyboard (Android), without a search box (it would call the keyboard back). */
-export function EmojiPicker({ onPick, docked = false }) {
+/**
+ * `docked`: fills the panel under the message box. `search: false` on touch screens: its box
+ * would call the keyboard back over the panel.
+ */
+export function EmojiPicker({ onPick, docked = false, search = true }) {
   const theme = useUI((s) => s.theme);
   const resolved = theme === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
   return (
@@ -18,7 +21,8 @@ export function EmojiPicker({ onPick, docked = false }) {
         emojiStyle="native"
         previewConfig={{ showPreview: false }}
         skinTonesDisabled
-        searchDisabled={docked}
+        searchDisabled={!search}
+        autoFocusSearch={!docked} // docked, typing carries on in the message box
         height={docked ? "100%" : 380}
         width={docked ? "100%" : 330}
       />

@@ -932,7 +932,7 @@ video.msg-video {
   color: var(--text-3);
 }
 
-/* Android app: emojis in the keyboard's place, under the message box, edge to edge */
+/* Emojis under the message box, edge to edge (on touch screens, in the keyboard's place) */
 .composer.has-emoji-dock {
   padding-bottom: 0;
 }
@@ -957,6 +957,16 @@ video.msg-video {
 .emoji-loading.is-docked {
   width: 100%;
   height: 100%;
+}
+/* Without a touch screen there's no keyboard to stand in for: a panel of its own size, with search. */
+@media not (pointer: coarse) {
+  .emoji-dock {
+    height: clamp(240px, 38vh, 340px);
+  }
+  .emoji-dock .EmojiPickerReact {
+    --epr-search-input-bg-color: var(--paper-2);
+    --epr-emoji-size: 26px;
+  }
 }
 
 .msg-failed {

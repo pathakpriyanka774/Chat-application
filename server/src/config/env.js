@@ -45,9 +45,10 @@ export const env = Object.freeze({
   // Firebase service account key (the JSON, base64 of it, or a path to the file) for push
   // notifications to the Android app. Empty = no push.
   firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT || "",
-  // The free music library for moments (services/music.js). Optional.
-  jamendoClientId: (process.env.JAMENDO_CLIENT_ID || "").trim(),
-  jamendoApi: (process.env.JAMENDO_API || "https://api.jamendo.com/v3.0").replace(/\/+$/, ""),
+  // The music library for moments: Apple's iTunes Search API (services/music.js). No key needed.
+  musicCountry: (clean(process.env.MUSIC_COUNTRY) || "IN").toUpperCase().slice(0, 2),
+  itunesApi: (clean(process.env.ITUNES_API) || "https://itunes.apple.com").replace(/\/+$/, ""),
+  appleChartsApi: (clean(process.env.APPLE_CHARTS_API) || "https://rss.marketingtools.apple.com").replace(/\/+$/, ""),
   // Calls (services/ice.js). STUN finds each device's public address; a TURN relay helps
   // when two networks won't connect directly (often mobile data). Comma-separated URLs.
   stunUrls: list(process.env.STUN_URLS || "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302"),

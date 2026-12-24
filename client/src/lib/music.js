@@ -3,8 +3,9 @@ import { api, API_BASE } from "./api";
 
 /**
  * Music on moments. Two places it comes from:
- * - the free library (Jamendo, Creative Commons): a moment names the track and where its part
- *   starts; the sound is streamed from Jamendo through our server's redirect (streamUrl);
+ * - the library (Apple's iTunes Search API): a moment names the song and where its part of the
+ *   song's 30-second preview starts; the preview comes from Apple through our server's redirect
+ *   (streamUrl), and the moment credits the song with a link to it on Apple Music;
  * - the person's own song: the part they chose is cut here, on their device, into a small
  *   WAV file that is encrypted and sent like the photo. The song itself never leaves it.
  */
@@ -19,8 +20,11 @@ export const searchMusic = (q, signal) => api(`/music?q=${encodeURIComponent(q.t
 
 export const streamUrl = (id) => `${API_BASE}/api/music/${encodeURIComponent(id)}/stream`;
 
-/** Covers are only shown from Jamendo: a moment can't make the app load an address of its sender's choosing. */
-export const coverUrl = (url) => (typeof url === "string" && /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.jamendo\.com\//i.test(url) ? url : null);
+/** Covers are only shown from Apple: a moment can't make the app load an address of its sender's choosing. */
+export const coverUrl = (url) => (typeof url === "string" && /^https:\/\/[a-z0-9-]+\.mzstatic\.com\//i.test(url) ? url : null);
+
+/** The song's page on Apple Music (and nowhere else), for the credit on a moment. */
+export const songLink = (url) => (typeof url === "string" && /^https:\/\/music\.apple\.com\//i.test(url) ? url : null);
 
 export const clipLength = (duration) => Math.min(CLIP_SEC, duration);
 
@@ -70,7 +74,7 @@ export function peaksOf(buffer, n = 90) {
   return peaks.map((p) => 0.08 + (p / top) * 0.92);
 }
 
-/** A steady pattern for library tracks, whose sound isn't decoded here. */
+/** A steady pattern for library songs, whose sound isn't decoded here. */
 export function patternOf(seed, n = 90) {
   let h = 0;
   for (const ch of String(seed)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;

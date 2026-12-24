@@ -19,7 +19,7 @@ import { PeoplePicker } from "./PeoplePicker";
 import { TypingDots } from "../common/TypingDots";
 import { ANDROID } from "../../lib/platform";
 import { useMoments } from "../../store/moments";
-import { MomentsDock } from "../moments/MomentsDock";
+import { useCompactNav } from "../NavRail";
 
 /**
  * Android: a finger resting on a chat (not scrolling past it) starts loading its messages, and so
@@ -172,6 +172,7 @@ export function ChatList({ groupsOnly = false, hidden = false }) {
   const activeFilter = groupsOnly ? "groups" : filter;
 
   const user = useAuth((s) => s.user);
+  const compact = useCompactNav(); // phones: Saved at the top, New chat in the ⋮ menu
   const side = useSide();
   // Only this side's chats; the switch above shows what's new on the other one.
   const sided = useMemo(() => sortConversations(conversations).filter((c) => onSide(c, user, side)), [conversations, user, side]);
@@ -220,7 +221,7 @@ export function ChatList({ groupsOnly = false, hidden = false }) {
     const dark = ui.theme === "dark" || (ui.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     const org = user?.organization;
     return [
-      ...(ANDROID ? [{ icon: SquarePen, label: "New chat", onClick: () => setPicker("chat") }] : []),
+      ...(compact ? [{ icon: SquarePen, label: "New chat", onClick: () => setPicker("chat") }] : []),
       { icon: Users, label: "New group", onClick: () => setPicker("group") },
       { icon: CircleFadingPlus, label: "New moment", onClick: () => useMoments.getState().compose() },
       unreadChats > 0 && {
@@ -260,12 +261,11 @@ export function ChatList({ groupsOnly = false, hidden = false }) {
         <h1>
           {groupsOnly ? "Groups" : "Chats"} {loaded && <span className="head-count">{groupsOnly ? list.length : all.length}</span>}
         </h1>
-        {!groupsOnly && !ANDROID && <MomentsDock />}
         <div className="side-actions">
           {!groupsOnly && <NotificationsButton />}
-          {/* In the Android app Saved sits here (its tab went to Moments) and New chat moves into the ⋮ menu. */}
+          {/* On phones Saved sits here (its place in the bar went to Moments) and New chat moves into the ⋮ menu. */}
           {!groupsOnly &&
-            (ANDROID ? (
+            (compact ? (
               <button className="icon-btn" onClick={() => useUI.getState().setSection("saved")} aria-label="Saved" title="Saved">
                 <Bookmark size={19} />
               </button>

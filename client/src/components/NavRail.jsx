@@ -16,10 +16,16 @@ const ITEMS = [
   { id: "contacts", label: "Contacts", icon: BookUser },
   { id: "groups", label: "Groups", icon: Users },
   { id: "calls", label: "Calls", icon: Phone },
-  // In the Android app Moments takes Saved's place, and Saved opens from the top of Chats.
-  ANDROID ? { id: "moments", label: "Moments", icon: CircleDashed } : { id: "saved", label: "Saved", icon: Bookmark },
+  { id: "moments", label: "Moments", icon: CircleDashed },
+  { id: "saved", label: "Saved", icon: Bookmark },
   { id: "settings", label: "Settings", icon: Settings },
 ];
+
+/**
+ * On a phone (the Android app, or a narrow browser) the bar at the bottom has room for five:
+ * Settings opens from the ⋮ menu in Chats and Saved from the top of Chats.
+ */
+export const useCompactNav = () => useMediaQuery(MOBILE) || ANDROID;
 
 /** People with moments not seen yet, on the Moments tab. */
 function MomentsBadge() {
@@ -51,9 +57,10 @@ export function NavRail({ inert }) {
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
   const phone = useMediaQuery(MOBILE); // no Settings or profile in the bottom bar: they open from the ⋮ menu in Chats
-  // Settings, profile and notifications (and in the Android app Saved) open from the top of Chats: Chats stays lit.
-  const fromChats = section === "notifications" || (ANDROID && section === "saved") || (phone && (section === "settings" || section === "profile"));
-  const items = phone ? ITEMS.filter((it) => it.id !== "settings") : ITEMS;
+  const compact = useCompactNav();
+  // Settings, profile and notifications (and on phones Saved) open from the top of Chats: Chats stays lit.
+  const fromChats = section === "notifications" || (compact && section === "saved") || (phone && (section === "settings" || section === "profile"));
+  const items = ITEMS.filter((it) => !(phone && it.id === "settings") && !(compact && it.id === "saved"));
   const unread = { chats: useUnread(false), groups: useUnread(true) };
   const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
 
