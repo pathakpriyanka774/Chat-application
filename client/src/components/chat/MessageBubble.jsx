@@ -144,7 +144,8 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   const emojiOnly = !m.deleted && !m.attachments.length && !m.replyTo && isEmojiOnly(m.text);
-  const mediaOnly = !m.text && m.attachments.length > 0 && m.attachments.every((a) => a.kind === "image");
+  // Photos on their own show as the photos, without a bubble around them (a reply keeps its bubble for the quote).
+  const mediaOnly = !m.text && !m.replyTo && m.attachments.length > 0 && m.attachments.every((a) => a.kind === "image");
   const react = (emoji) => {
     setReactAnchor(null);
     clearSelection();

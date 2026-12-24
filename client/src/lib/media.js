@@ -64,3 +64,9 @@ export async function analyseAudio(blob, bars = 48) {
 }
 
 export const isImageFile = (f) => /^image\/(jpeg|png|gif|webp|avif)$/.test(f.type);
+
+/**
+ * A clear 1×1 picture for <video poster>. Without a poster, Android's WebView paints its own grey
+ * play-button picture in the frame until the first video frame arrives.
+ */
+export const NO_POSTER = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";

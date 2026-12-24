@@ -5,6 +5,7 @@ import { useFileUrl } from "../../hooks/useFileUrl";
 import { fileUrl, momentFile, momentMusicFile, openMoment, openMomentComment } from "../../lib/e2ee";
 import { songLink, streamUrl } from "../../lib/music";
 import { formatRelative, plural } from "../../lib/format";
+import { NO_POSTER } from "../../lib/media";
 import { useAuth } from "../../store/auth";
 import { useChat } from "../../store/chat";
 import { MAX_VIDEO_SEC, SHOW_MS, useMoments } from "../../store/moments";
@@ -514,7 +515,11 @@ function MomentContent({ m, video, audio, muted, onReady, onEnded }) {
           <img src={url} alt={payload.c || "Photo"} draggable="false" onLoad={() => setSeen(true)} onError={() => setSeen(true)} />
         </>
       ) : (
-        <video ref={video} src={url} playsInline muted={muted || Boolean(tune)} preload="auto" onLoadedData={() => setSeen(true)} onEnded={onEnded} />
+        <>
+          {/* Hidden until its first frame is in, so nothing else shows in its place. */}
+          <video ref={video} className={seen ? "" : "is-waiting"} src={url} poster={NO_POSTER} playsInline muted={muted || Boolean(tune)} preload="auto" onLoadedData={() => setSeen(true)} onEnded={onEnded} />
+          {!seen && <span className="mv-spinner mv-wait" aria-label="Loading" />}
+        </>
       )}
       {payload.c && <p className="mv-caption">{payload.c}</p>}
       {tuneEl}

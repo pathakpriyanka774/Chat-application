@@ -1,6 +1,7 @@
 import { ChevronDown, Mic, MicOff, Phone, PhoneOff, SwitchCamera, Video, VideoOff, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { callDevice } from "../../lib/call-device";
+import { NO_POSTER } from "../../lib/media";
 import { useCall } from "../../store/call";
 import { UserAvatar } from "../common/Avatar";
 import "../../styles/call.css";
@@ -52,7 +53,7 @@ function StreamVideo({ stream, tracks, mirror, className }) {
     if (v.srcObject !== stream) v.srcObject = stream;
     v.play?.().catch(() => {});
   }, [stream, tracks]);
-  return <video ref={ref} className={className} data-mirror={mirror || undefined} autoPlay playsInline muted />;
+  return <video ref={ref} className={className} data-mirror={mirror || undefined} poster={NO_POSTER} autoPlay playsInline muted />;
 }
 
 /** The other person's voice: always here, also while the call is minimised. */

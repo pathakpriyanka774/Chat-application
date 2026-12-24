@@ -2,6 +2,7 @@ import { ImagePlus, Music, SendHorizontal, Type, Volume2, VolumeX, X } from "luc
 import { useEffect, useRef, useState } from "react";
 import { useSide } from "../../lib/access";
 import { formatBytes, plural } from "../../lib/format";
+import { NO_POSTER } from "../../lib/media";
 import { CLIP_SEC, useClip } from "../../lib/music";
 import { cutVideo, MIN_VIDEO_PART } from "../../lib/video-edit";
 import { MAX_BYTES, MAX_VIDEO_SEC, useMoments } from "../../store/moments";
@@ -257,7 +258,7 @@ function Composer({ start }) {
         ) : (
           <>
             <div className="mc-media">
-              {media.kind === "image" ? <img src={media.url} alt="" /> : <video ref={preview} src={media.url} autoPlay muted={!sound || Boolean(music) || busy} playsInline />}
+              {media.kind === "image" ? <img src={media.url} alt="" /> : <video ref={preview} src={media.url} poster={NO_POSTER} autoPlay muted={!sound || Boolean(music) || busy} playsInline />}
             </div>
             {isVideo && part && (
               <VideoTrimmer file={media.file} url={media.url} duration={media.duration} part={part} max={MAX_VIDEO_SEC} video={preview} onChange={setPart} disabled={busy} />

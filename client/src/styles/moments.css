@@ -253,6 +253,17 @@
   height: 100%;
   object-fit: contain;
 }
+.mv-media > video {
+  transition: opacity var(--fast, 0.15s) ease;
+}
+.mv-media > video.is-waiting {
+  opacity: 0;
+}
+.mv-wait {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
 .mv-blur {
   position: absolute;
   inset: -40px;

@@ -140,7 +140,7 @@
 .search-hit:hover {
   background: var(--paper-2);
 }
-.search-hit > span {
+.search-hit > span:not(.avatar) {
   min-width: 0;
   flex: 1;
   display: grid;
