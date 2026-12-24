@@ -5,6 +5,9 @@
  * The keyboard is "up" when something you type in has focus and the screen got shorter.
  * In the Android app the page itself shrinks (adjustResize); in mobile browsers it's the
  * visual viewport. A hardware keyboard shrinks nothing, so the bar stays.
+ *
+ * Its height is kept as --keyboard-h (also across visits), so the Android app's emoji panel
+ * can take exactly the keyboard's place.
  */
 import { ANDROID } from "./platform";
 
@@ -16,6 +19,9 @@ export function watchKeyboard() {
   const root = document.documentElement;
   let full = window.innerHeight;
   let width = window.innerWidth;
+  const KEPT = "chitchat:keyboard-h";
+  let kept = Number(localStorage.getItem(KEPT));
+  if (kept > 0) root.style.setProperty("--keyboard-h", `${kept}px`);
 
   let settle = 0;
   const update = () => {
@@ -28,6 +34,13 @@ export function watchKeyboard() {
     const height = Math.min(window.innerHeight, window.visualViewport?.height ?? Infinity);
     const shrunk = height < full - SHRUNK;
     let open = typing && shrunk;
+    if (open && window.innerWidth < window.innerHeight) {
+      const h = Math.round(full - height);
+      if (h !== kept) {
+        root.style.setProperty("--keyboard-h", `${h}px`);
+        localStorage.setItem(KEPT, String((kept = h)));
+      }
+    }
     // Android app: when typing stops the keyboard is still sliding away and the page grows only once it's gone.
     // Bringing the bar back before that puts it halfway up the screen for a moment, then it drops: wait for
     // the page to grow (or a second, if something else keeps it short).
